@@ -4,9 +4,11 @@ catboost_info/
 .ipynb_checkpoints/
 scratch/
 
-# Large binary model files
+# Large binary model files (exclude by default)
 *.joblib
 *.pth
+# BUT track production model checkpoint
+!best_model/*.joblib
 
 # Dataset (keep in dataset/ but don't commit root copy)
 /all_emotions.csv
@@ -15,8 +17,17 @@ scratch/
 figures/
 *.log
 
-# Latency optimization files
-src/predict_latency_optimized.py
-src/test_inference_latency.py
+# Optuna database
+optuna_study.db
+
+# Large audio datasets (use external storage)
+archive/Voice Emotion Dataset/
+test_audio_samples/
+sample_audio/
+
+# Numba JIT cache
+.numba_cache/
+
+# Agent workspace
 .agents/
 

@@ -9,57 +9,41 @@ This project builds a robust **Speech Emotion Recognition (SER)** machine learni
 ```
 Speech-Emotion-Recognition/
 │
+├── app.py                        # 🌐 FastAPI + Gradio web application
+├── Dockerfile                    # 🐳 Docker container build
+├── .dockerignore                 # Docker build exclusions
+│
 ├── dataset/
 │   └── all_emotions.csv          # Feature dataset (54,485 audio samples)
 │
-├── figures/                      # Generated performance plots (Confusion matrices, comparisons)
+├── src/                          # Core source code
+│   ├── predict_audio.py          # End-to-end audio → emotion prediction engine
+│   ├── extract_audio_features.py # 48-feature acoustic DSP extraction
+│   ├── predict_latency_optimized.py # Sub-millisecond cached inference
+│   ├── train_lightgbm.py         # Standalone LightGBM training script
+│   └── review_models.py          # Systematic model evaluation script
 │
-├── notebooks/                    # Active Jupyter Notebooks (.ipynb)
-│   ├── train_lightgbm.ipynb      # Standalone LightGBM training notebook
-│   └── train_stacking_ensemble.ipynb # Stacking ensemble training notebook
-│
-├── src/                          # Active Python scripts (.py)
-│   ├── train_lightgbm.py         # Standalone LightGBM model training script
-│   └── review_models.py          # Systematic model performance evaluation script
-│
-├── models/                       # Saved / serialized model checkpoints
-│   ├── ser_cb_model.joblib
-│   ├── ser_ensemble_encoder.joblib
-│   ├── ser_ensemble_scaler.joblib
-│   ├── ser_ensemble_thresholds.joblib
-│   ├── ser_lgb_model.joblib
-│   ├── ser_lgb_standalone_encoder.joblib
-│   ├── ser_lgb_standalone_imputer.joblib
-│   ├── ser_lgb_standalone_model.joblib
-│   ├── ser_lgb_standalone_scaler.joblib
-│   ├── ser_lgb_standalone_thresholds.joblib
-│   ├── ser_meta_model.joblib
-│   ├── ser_mlp_model.joblib
-│   ├── ser_optuna_encoder.joblib
-│   ├── ser_optuna_lightgbm.joblib
-│   ├── ser_optuna_scaler.joblib
-│   ├── ser_rf_model.joblib
-│   ├── ser_xgb_model.joblib
-│   └── best_mlp_model.pth
-│
-├── best_model/                   # 🏆 Serialized assets for the best-performing model (LGBM Optuna Tuned)
-│   ├── README.md                 # Model card with metrics, usage, and code snippet
+├── best_model/                   # 🏆 Production model checkpoint (LGBM Optuna Tuned)
+│   ├── README.md                 # Model card with metrics and usage
 │   ├── ser_optuna_lightgbm.joblib
 │   ├── ser_optuna_imputer.joblib
 │   ├── ser_optuna_scaler.joblib
 │   └── ser_optuna_encoder.joblib
 │
-├── archive/                      # Historical and legacy files
-│   ├── best_lightgbm_params.json # Archived best hyperparameters
-│   ├── notebooks/                # Archived baseline/exploratory notebooks
-│   └── src/                      # Archived CLI source scripts
+├── tests/                        # Pytest test suite
+│   └── test_audio_pipeline.py    # Feature extraction, prediction, and API tests
 │
-├── best_params.json              # Hyperparameter configurations (LightGBM, XGBoost, CatBoost)
-├── requirements.txt              # Standard project dependencies
-├── lightgbm_standalone_report.txt # Standalone LightGBM training report (88% F1)
-├── stacking_report.txt           # Stacking ensemble validation report
-├── models_review_report.txt      # Comprehensive review report for all checkpoints
-└── .gitignore                    # Excludes binaries, datasets, figures, and caches
+├── figures/                      # Generated performance plots
+├── notebooks/                    # Interactive Jupyter Notebooks
+├── models/                       # All serialized model checkpoints
+├── archive/                      # Historical and legacy files
+│
+├── requirements.txt              # Full dev dependencies
+├── requirements-prod.txt         # Minimal production dependencies
+├── best_params.json              # Hyperparameter configurations
+├── DESIGN.md                     # Visual design system tokens
+├── DEVLOG.md                     # Development journal
+└── .gitignore
 ```
 
 ---
@@ -117,28 +101,110 @@ The project progressed from single baseline models to a highly optimized **Stack
 
 ---
 
-## 🚀 Installation & Setup
+## 🚀 Quick Start
 
-1. **Install Dependencies:**
-   Ensure you have Python installed, then run:
-   ```bash
-   pip install -r requirements.txt
-   ```
+### Option 1: Docker (Recommended for Deployment)
 
-2. **Explore & Run Jupyter Notebooks (Recommended):**
-   Model training can be executed interactively inside the `notebooks/` folder:
-   ```bash
-   jupyter notebook notebooks/train_lightgbm.ipynb
-   ```
-   Other notebooks include `train_stacking_ensemble.ipynb` for stacking models.
+```bash
+# Build the container
+docker build -t saggin-ser .
 
-3. **Train the Production Model via CLI:**
+# Run the app
+docker run -p 7860:7860 saggin-ser
+```
+
+Open **http://localhost:7860** to access the web UI.
+
+### Option 2: Local Development
+
+```bash
+# Install all dependencies (training + serving)
+pip install -r requirements.txt
+
+# Start the web app
+uvicorn app:app --host 0.0.0.0 --port 7860 --reload
+```
+
+### Option 3: Production Serving Only
+
+```bash
+# Install minimal serving dependencies
+pip install -r requirements-prod.txt
+
+# Start the web app
+uvicorn app:app --host 0.0.0.0 --port 7860
+```
+
+---
+
+## 🌐 Web Application & API
+
+The app provides both a **Gradio web UI** and **REST API endpoints**:
+
+### Web UI
+- **URL:** `http://localhost:7860`
+- Record from microphone or upload `.wav`, `.mp3`, `.flac` audio files
+- Real-time emotion classification with probability breakdown
+- Latency metrics (DSP, inference, total)
+
+### REST API Reference
+
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `GET` | `/api/health` | Health check — model status, uptime, class list |
+| `GET` | `/api/model-info` | Model metadata, metrics, preprocessing pipeline |
+| `POST` | `/api/predict/audio` | Upload audio file → emotion prediction |
+| `POST` | `/api/predict/features` | Submit 48-feature JSON array → emotion prediction |
+
+#### Example: Predict from Audio File
+```bash
+curl -X POST http://localhost:7860/api/predict/audio \
+  -F "file=@speech_sample.wav"
+```
+
+#### Example: Predict from Feature Vector
+```bash
+curl -X POST http://localhost:7860/api/predict/features \
+  -H "Content-Type: application/json" \
+  -d '{"features": [0.1, 0.2, 0.3, ...]}'  # 48 floats
+```
+
+#### Example Response
+```json
+{
+  "predicted_label": "happy",
+  "confidence": 0.873,
+  "probabilities": {
+    "anger": 0.02, "disgust": 0.01, "fear": 0.03,
+    "happy": 0.873, "neutral": 0.04, "sad": 0.007
+  },
+  "latency_ms": 1.23,
+  "dsp_latency_ms": 45.6,
+  "total_latency_ms": 46.8
+}
+```
+
+---
+
+## 🧪 Training & Evaluation
+
+1. **Train the Production Model via CLI:**
    ```bash
    py src/train_lightgbm.py
    ```
 
-4. **Evaluate Saved Models:**
-   Evaluate and compare all serialized model checkpoints on test splits:
+2. **Explore & Run Jupyter Notebooks:**
+   ```bash
+   jupyter notebook notebooks/train_lightgbm.ipynb
+   ```
+
+3. **Evaluate Saved Models:**
    ```bash
    py src/review_models.py
    ```
+
+4. **Run Tests:**
+   ```bash
+   python -m pytest tests/ -v
+   ```
+

@@ -13,3 +13,8 @@ ipython
 transformers>=4.15.0
 librosa>=0.8.1
 soundfile>=0.10.0
+fastapi>=0.100.0
+uvicorn[standard]>=0.20.0
+python-multipart>=0.0.5
+gradio>=4.0.0
+gunicorn>=21.0.0

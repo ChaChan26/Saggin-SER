@@ -4,31 +4,38 @@ This guide documents the directory structure and the status of all files in this
 
 ---
 
-## 🟢 Active & Production-Ready Files (Trained)
-These files represent the current optimized machine learning pipeline and its serialized assets.
+## 🟢 Active & Production-Ready Files
+
+These files represent the current optimized machine learning pipeline, web application, and deployment infrastructure.
 
 | File / Folder Path | Type | Status | Description |
 | :--- | :---: | :---: | :--- |
-| 📁 [**`src/`**](file:///c:/Users/User/Downloads/Saggin-Computational-Architectures-in-Speech-Emotion-Recognition/src/) | Directory | **Active** | Core source code directory. |
-| ├── [**`train_lightgbm.py`**](file:///c:/Users/User/Downloads/Saggin-Computational-Architectures-in-Speech-Emotion-Recognition/src/train_lightgbm.py) | Python Script | **Active (Trained)** | Command-line script to train the Optuna Tuned LightGBM model on an 80/20 split. Trains in < 6 seconds. |
-| ├── [**`review_models.py`**](file:///c:/Users/User/Downloads/Saggin-Computational-Architectures-in-Speech-Emotion-Recognition/src/review_models.py) | Python Script | **Active** | Command-line script to run systematic evaluation of all serialized model checkpoints. |
-| 📁 [**`notebooks/`**](file:///c:/Users/User/Downloads/Saggin-Computational-Architectures-in-Speech-Emotion-Recognition/notebooks/) | Directory | **Active** | Interactive Jupyter notebooks directory. |
-| ├── [**`train_lightgbm.ipynb`**](file:///c:/Users/User/Downloads/Saggin-Computational-Architectures-in-Speech-Emotion-Recognition/notebooks/train_lightgbm.ipynb) | Notebook | **Active (Trained)** | Interactive version of the Optuna Tuned LightGBM pipeline with markdown guides and inline plots. |
-| ├── [**`train_stacking_ensemble.ipynb`**](file:///c:/Users/User/Downloads/Saggin-Computational-Architectures-in-Speech-Emotion-Recognition/notebooks/train_stacking_ensemble.ipynb) | Notebook | **Active (Trained)** | Interactive version of the Stacking Ensemble model training. |
-| 📁 [**`best_model/`**](file:///c:/Users/User/Downloads/Saggin-Computational-Architectures-in-Speech-Emotion-Recognition/best_model/) | Directory | **Active (Output)** | Serialized best model assets (LGBM Optuna Tuned on 80/20 split). |
-| ├── `ser_optuna_lightgbm.joblib` | Binary Asset | **Trained** | Serialized LightGBM classifier checkpoint. |
+| 📄 **`app.py`** | Python Script | **Active (Deploy)** | FastAPI REST API + Gradio web UI. Serves SER predictions via HTTP endpoints and an interactive audio recording/upload interface. |
+| 📄 **`Dockerfile`** | Docker | **Active (Deploy)** | Multi-stage Docker container build using `python:3.11-slim` with `libsndfile1`, `ffmpeg`, `OMP_NUM_THREADS=1`. |
+| 📄 **`.dockerignore`** | Config | **Active (Deploy)** | Excludes training, research, and documentation files from the Docker image. |
+| 📄 **`DESIGN.md`** | Design Spec | **Active** | Visual design system tokens (dark mode palette, Inter/JetBrains Mono typography, emotion color codes). |
+| 📁 **`src/`** | Directory | **Active** | Core source code directory. |
+| ├── **`predict_audio.py`** | Python Script | **Active (Deploy)** | End-to-end audio → emotion prediction engine using `SERAudioPredictor` class. |
+| ├── **`extract_audio_features.py`** | Python Script | **Active (Deploy)** | DSP feature extraction (48 acoustic descriptors) from audio files/arrays. |
+| ├── **`predict_latency_optimized.py`** | Python Script | **Active** | Sub-millisecond cached inference with `FeatureCache` and `LatencyOptimizedInference`. |
+| ├── **`train_lightgbm.py`** | Python Script | **Active (Trained)** | Optuna Tuned LightGBM training on 80/20 stratified split. |
+| ├── **`review_models.py`** | Python Script | **Active** | Systematic evaluation of all serialized model checkpoints. |
+| 📁 **`notebooks/`** | Directory | **Active** | Interactive Jupyter notebooks for model training. |
+| ├── **`train_lightgbm.ipynb`** | Notebook | **Active (Trained)** | Interactive LightGBM pipeline with inline plots. |
+| ├── **`train_stacking_ensemble.ipynb`** | Notebook | **Active (Trained)** | Stacking Ensemble training notebook. |
+| 📁 **`best_model/`** | Directory | **Active (Deploy)** | Serialized production model assets (LGBM Optuna Tuned on 80/20 split). |
+| ├── `ser_optuna_lightgbm.joblib` | Binary Asset | **Trained** | LightGBM classifier checkpoint. |
 | ├── `ser_optuna_imputer.joblib` | Binary Asset | **Fitted** | Median feature imputer. |
 | ├── `ser_optuna_scaler.joblib` | Binary Asset | **Fitted** | Standard scaler. |
 | ├── `ser_optuna_encoder.joblib` | Binary Asset | **Fitted** | Target label encoder. |
-| 📁 [**`models/`**](file:///c:/Users/User/Downloads/Saggin-Computational-Architectures-in-Speech-Emotion-Recognition/models/) | Directory | **Active (Output)** | Serialized pipeline artifacts for other standalone and ensemble models. |
-| 📁 [**`figures/`**](file:///c:/Users/User/Downloads/Saggin-Computational-Architectures-in-Speech-Emotion-Recognition/figures/) | Directory | **Active (Output)** | Output visualizations. |
-| ├── `lightgbm_confusion.png` | Heatmap | **Generated** | Test set confusion matrix showing true vs. predicted emotion distributions. |
-| ├── `lightgbm_class_f1.png` | Bar Chart | **Generated** | F1-scores broken down by class. |
-| 📄 [**`lightgbm_standalone_report.txt`**](file:///c:/Users/User/Downloads/Saggin-Computational-Architectures-in-Speech-Emotion-Recognition/lightgbm_standalone_report.txt) | Text File | **Active (Output)** | Metrics log for the latest standalone training run (F1-score: `0.8700`). |
-| 📄 [**`models_review_report.txt`**](file:///c:/Users/User/Downloads/Saggin-Computational-Architectures-in-Speech-Emotion-Recognition/models_review_report.txt) | Text File | **Active (Output)** | Systemic performance evaluation report across all models. |
-| 📄 [**`best_params.json`**](file:///c:/Users/User/Downloads/Saggin-Computational-Architectures-in-Speech-Emotion-Recognition/best_params.json) | JSON File | **Active (Config)** | Optimal hyperparameters used for model configurations. |
+| 📁 **`tests/`** | Directory | **Active** | Pytest test suite for feature extraction, prediction, and API endpoints. |
+| ├── **`test_audio_pipeline.py`** | Python Script | **Active** | 20 unit/integration tests covering DSP, predictor, and FastAPI endpoints. |
+| 📁 **`models/`** | Directory | **Active (Output)** | Serialized pipeline artifacts for other standalone and ensemble models. |
+| 📁 **`figures/`** | Directory | **Active (Output)** | Output visualizations (confusion matrices, F1 bar charts, comparisons). |
+| 📄 **`best_params.json`** | JSON File | **Active (Config)** | Optimal hyperparameters for LightGBM, XGBoost, and CatBoost. |
 | 📁 `dataset/` | Directory | **Active (Data)** | Contains raw dataset `all_emotions.csv` with 48 acoustic features. |
-| 📄 `requirements.txt` | Config File | **Active** | List of Python dependencies (lightgbm, scikit-learn, joblib, seaborn, torch). |
+| 📄 `requirements.txt` | Config File | **Active** | Full Python dependencies (training + serving). |
+| 📄 `requirements-prod.txt` | Config File | **Active (Deploy)** | Minimal production dependencies for serving only. |
 
 ---
 
@@ -37,7 +44,7 @@ These files are kept for historical reference but are **no longer used** in prod
 
 | File / Folder Path | Type | Status | Original Purpose / Why it is Obsolete |
 | :--- | :---: | :---: | :--- |
-| 📁 [**`archive/notebooks/`**](file:///c:/Users/User/Downloads/Saggin-Computational-Architectures-in-Speech-Emotion-Recognition/archive/notebooks/) | Directory | **Obsolete** | Old experiment notebooks. |
+| 📁 **`archive/notebooks/`** | Directory | **Obsolete** | Old experiment notebooks. |
 | ├── `train_stacking_ensemble.ipynb` | Notebook | **Obsolete** | Notebook version of the complex 10-fold Stacking Ensemble model. |
 | ├── `train_final_ensemble.ipynb` | Notebook | **Obsolete** | Weighted voting ensemble model baseline. |
 | ├── `production_ensemble_pipeline.ipynb` | Notebook | **Obsolete** | Older ensemble pipeline version. |
@@ -48,7 +55,7 @@ These files are kept for historical reference but are **no longer used** in prod
 | ├── `ensemble_advanced.ipynb` | Notebook | **Obsolete** | Earlier experimental advanced ensemble notebook. |
 | ├── `random_forest.ipynb` | Notebook | **Obsolete** | Random Forest baseline model exploration. |
 | ├── `visualize_data.ipynb` | Notebook | **Obsolete** | Exploratory data visualization. |
-| 📁 [**`archive/src/`**](file:///c:/Users/User/Downloads/Saggin-Computational-Architectures-in-Speech-Emotion-Recognition/archive/src/) | Directory | **Obsolete** | Old CLI source scripts. |
+| 📁 **`archive/src/`** | Directory | **Obsolete** | Old CLI source scripts. |
 | ├── `train_stacking_ensemble.py` | Python Script | **Obsolete** | Complex Stacking Ensemble script (slow, complex deployment). |
 | ├── `train_final_ensemble.py` | Python Script | **Obsolete** | Old final weighted ensemble CLI. |
 | ├── `tune_pipeline.py` | Python Script | **Obsolete** | CLI parameter tuning runner using Optuna. |

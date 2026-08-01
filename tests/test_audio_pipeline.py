@@ -1,9 +1,13 @@
 """
-Unit tests for Speech Emotion Recognition (SER) core audio feature extractor and prediction pipeline.
+Unit tests for Speech Emotion Recognition (SER) core audio feature extractor,
+prediction pipeline, and FastAPI REST API endpoints.
 """
 
 import os
 import sys
+import io
+import struct
+import wave
 import numpy as np
 import pytest
 
@@ -13,6 +17,11 @@ if PROJECT_ROOT not in sys.path:
 
 from src.extract_audio_features import extract_48_acoustic_features, FEATURE_COLS_48
 from src.predict_audio import SERAudioPredictor
+
+
+# ──────────────────────────────────────────────
+# Feature Extraction Tests
+# ──────────────────────────────────────────────
 
 def test_feature_extraction_shape_and_finite():
     # 2 seconds of 16kHz synthetic audio
@@ -33,6 +42,11 @@ def test_silent_audio_extraction():
 
     assert features.shape == (1, 48)
     assert not np.isnan(features).any()
+
+
+# ──────────────────────────────────────────────
+# Predictor Tests
+# ──────────────────────────────────────────────
 
 def test_predictor_initialization_and_inference():
     predictor = SERAudioPredictor()
@@ -86,3 +100,141 @@ def test_non_16k_sample_rate_prediction():
     res = predictor.predict_audio(audio_signal, sample_rate=44100)
     assert "predicted_label" in res
 
+
+# ──────────────────────────────────────────────
+# FastAPI Endpoint Tests
+# ──────────────────────────────────────────────
+
+@pytest.fixture(scope="module")
+def api_client():
+    """Create a TestClient for the FastAPI app."""
+    from fastapi.testclient import TestClient
+    from app import app
+    with TestClient(app) as client:
+        yield client
+
+def _make_wav_bytes(duration_s: float = 1.0, sr: int = 16000, freq: float = 440.0) -> bytes:
+    """Generate in-memory WAV file bytes from a sine wave."""
+    n_samples = int(sr * duration_s)
+    t = np.linspace(0, duration_s, n_samples, endpoint=False)
+    audio = (np.sin(2 * np.pi * freq * t) * 32767).astype(np.int16)
+
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(audio.tobytes())
+    buf.seek(0)
+    return buf.read()
+
+
+class TestRootEndpoint:
+    def test_root_returns_200(self, api_client):
+        resp = api_client.get("/")
+        assert resp.status_code == 200
+
+class TestHealthEndpoint:
+    def test_health_returns_200(self, api_client):
+        resp = api_client.get("/api/health")
+        assert resp.status_code == 200
+
+    def test_health_response_structure(self, api_client):
+        resp = api_client.get("/api/health")
+        data = resp.json()
+        assert data["status"] == "healthy"
+        assert data["model_loaded"] is True
+        assert data["feature_count"] == 48
+        assert len(data["classes"]) == 6
+        assert data["uptime_seconds"] >= 0
+
+    def test_liveness_probe_returns_200(self, api_client):
+        resp = api_client.get("/api/health/live")
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "alive"
+
+    def test_readiness_probe_returns_200(self, api_client):
+        resp = api_client.get("/api/health/ready")
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "ready"
+        assert resp.json()["model_loaded"] is True
+
+    def test_prometheus_metrics_endpoint(self, api_client):
+        resp = api_client.get("/metrics")
+        assert resp.status_code == 200
+        assert "http_requests" in resp.text or "python_gc" in resp.text or "process_cpu_seconds_total" in resp.text
+
+
+class TestModelInfoEndpoint:
+    def test_model_info_returns_200(self, api_client):
+        resp = api_client.get("/api/model-info")
+        assert resp.status_code == 200
+
+    def test_model_info_structure(self, api_client):
+        data = api_client.get("/api/model-info").json()
+        assert data["model_name"] == "LGBM Optuna Tuned (Standalone)"
+        assert len(data["classes"]) == 6
+        assert data["feature_count"] == 48
+        assert "weighted_f1" in data["metrics"]
+        assert data["metrics"]["weighted_f1"] == 0.87
+
+
+class TestPredictFeaturesEndpoint:
+    def test_valid_48_features(self, api_client):
+        features = np.random.randn(48).tolist()
+        resp = api_client.post("/api/predict/features", json={"features": features})
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "predicted_label" in data
+        assert data["predicted_label"] in {"anger", "disgust", "fear", "happy", "neutral", "sad"}
+        assert 0.0 <= data["confidence"] <= 1.0
+        assert len(data["probabilities"]) == 6
+
+    def test_wrong_feature_count_rejected(self, api_client):
+        features = [0.1] * 10  # Only 10 features
+        resp = api_client.post("/api/predict/features", json={"features": features})
+        assert resp.status_code == 422  # Validation error
+
+    def test_empty_features_rejected(self, api_client):
+        resp = api_client.post("/api/predict/features", json={"features": []})
+        assert resp.status_code == 422
+
+    def test_extreme_features_handled(self, api_client):
+        """Test that extreme/outlier feature values are handled gracefully by the imputer."""
+        features = [1e10] * 48  # Extreme but JSON-valid values
+        resp = api_client.post("/api/predict/features", json={"features": features})
+        # Extreme values should be handled by scaler — should still return 200
+        assert resp.status_code == 200
+
+
+class TestPredictAudioEndpoint:
+    def test_valid_wav_upload(self, api_client):
+        wav_data = _make_wav_bytes(duration_s=1.0)
+        resp = api_client.post(
+            "/api/predict/audio",
+            files={"file": ("test.wav", wav_data, "audio/wav")},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "predicted_label" in data
+        assert data["predicted_label"] in {"anger", "disgust", "fear", "happy", "neutral", "sad"}
+        assert data["dsp_latency_ms"] is not None
+        assert data["total_latency_ms"] is not None
+
+    def test_empty_file_rejected(self, api_client):
+        resp = api_client.post(
+            "/api/predict/audio",
+            files={"file": ("empty.wav", b"", "audio/wav")},
+        )
+        assert resp.status_code == 400
+
+    def test_unsupported_extension_rejected(self, api_client):
+        resp = api_client.post(
+            "/api/predict/audio",
+            files={"file": ("test.txt", b"not audio data", "text/plain")},
+        )
+        assert resp.status_code == 422
+
+    def test_no_file_returns_error(self, api_client):
+        resp = api_client.post("/api/predict/audio")
+        assert resp.status_code == 422

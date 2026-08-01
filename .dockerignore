@@ -1,0 +1,47 @@
+.git/
+.gitignore
+__pycache__/
+*.pyc
+.pytest_cache/
+catboost_info/
+.ipynb_checkpoints/
+
+# Training & research
+archive/
+notebooks/
+dataset/
+models/
+figures/
+
+# DB, logs, reports
+*.db
+*.log
+*.ipynb
+*_report.txt
+optuna_study.db
+lightgbm_history.log
+lightgbm_standalone_report.txt
+stacking_report.txt
+models_review_report.txt
+
+# Documentation (not needed in container)
+DEVLOG.md
+WORKSPACE_GUIDE.md
+LATENCY_EVALUATION_GUIDE.md
+DESIGN.md
+
+# Test files
+tests/
+src/test_*.py
+src/train_*.py
+src/review_*.py
+src/evaluate_*.py
+src/optimize_*.py
+src/extract_ssl_embeddings.py
+src/train_boosted.py
+src/feature_engineering.py
+
+# Config
+best_params.json
+.agents/
+scratch/

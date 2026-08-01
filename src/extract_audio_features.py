@@ -30,15 +30,15 @@ FEATURE_COLS_48 = [
 
 def load_audio_signal(
     audio_input: Union[str, bytes, np.ndarray],
-    target_sr: int = 16000
+    target_sr: Optional[int] = None
 ) -> Tuple[np.ndarray, int]:
     """
     Loads raw audio signal from file path, raw bytes, or numpy array.
-    Converts stereo to mono and resamples to target_sr (default 16kHz).
+    Converts stereo to mono and preserves native sample rate by default.
     """
     if isinstance(audio_input, np.ndarray):
         y = audio_input.copy()
-        sr = target_sr
+        sr = target_sr if target_sr is not None else 16000
     elif isinstance(audio_input, bytes):
         buffer = io.BytesIO(audio_input)
         try:
@@ -61,8 +61,8 @@ def load_audio_signal(
         y = np.mean(y, axis=1)
     y = y.astype(np.float32)
 
-    # Resample if required
-    if sr != target_sr:
+    # Resample only if explicitly requested
+    if target_sr is not None and sr != target_sr:
         y = librosa.resample(y, orig_sr=sr, target_sr=target_sr)
         sr = target_sr
 
@@ -70,11 +70,10 @@ def load_audio_signal(
 
 def extract_48_acoustic_features(
     audio_input: Union[str, bytes, np.ndarray],
-    sample_rate: int = 16000
+    sample_rate: Optional[int] = None
 ) -> np.ndarray:
     """
-    Extracts 48 acoustic descriptors from an audio signal.
-    Returns: numpy array of shape (1, 48) aligned with FEATURE_COLS_48.
+    Extract exact 48 acoustic descriptors from an audio signal matching all_emotions.csv schema.
     """
     y, sr = load_audio_signal(audio_input, target_sr=sample_rate)
 
@@ -82,12 +81,25 @@ def extract_48_acoustic_features(
     if len(y) == 0 or np.max(np.abs(y)) < 1e-7:
         return np.zeros((1, 48), dtype=np.float64)
 
-    # 1. Fundamental Frequency (F0) using pyin / yin
+    # 0. Silence Trimming & Peak-Relative Dynamic Scaling
+    try:
+        y_trimmed, _ = librosa.effects.trim(y, top_db=35)
+        if len(y_trimmed) >= int(sr * 0.05):  # Keep if at least 50ms
+            y = y_trimmed
+    except Exception:
+        pass
+
+    # Peak-relative dynamic scaling (preserves natural energy contrast without clipping)
+    peak = np.max(np.abs(y))
+    if peak > 1e-7:
+        y = (y / peak) * 0.7
+
+    # 1. Fundamental Frequency (F0) tuned for human vocal range (50 Hz - 600 Hz)
     try:
         f0, _, _ = librosa.pyin(
             y,
-            fmin=librosa.note_to_hz('C2'), # ~65 Hz
-            fmax=librosa.note_to_hz('C7'), # ~2093 Hz
+            fmin=50,
+            fmax=600,
             sr=sr
         )
     except Exception:
@@ -103,9 +115,10 @@ def extract_48_acoustic_features(
         f0_std = float(np.std(f0_valid))
         f0_range = float(np.ptp(f0_valid))
     else:
-        f0_mean = 0.0
-        f0_std = 0.0
-        f0_range = 0.0
+        # Preserve np.nan for unvoiced/silent speech so SimpleImputer median-imputes
+        f0_mean = np.nan
+        f0_std = np.nan
+        f0_range = np.nan
 
     # 2. RMS Energy
     rms = librosa.feature.rms(y=y)[0]
@@ -131,8 +144,14 @@ def extract_48_acoustic_features(
     mfcc_means = np.mean(mfcc, axis=1).tolist() # 13 values
     mfcc_stds = np.std(mfcc, axis=1).tolist()   # 13 values
 
-    # 6. Delta MFCCs C0-C5 (first 6 coefficients)
-    delta_mfcc = librosa.feature.delta(mfcc[:6]) # Shape (6, T)
+    # 6. Delta MFCCs C0-C5 (first 6 coefficients with short-clip frame guard)
+    n_frames = mfcc.shape[1]
+    w = min(9, n_frames if n_frames % 2 != 0 else max(3, n_frames - 1))
+    if w >= 3 and n_frames >= w:
+        delta_mfcc = librosa.feature.delta(mfcc[:6], width=w)
+    else:
+        delta_mfcc = np.zeros_like(mfcc[:6])
+
     delta_means = np.mean(delta_mfcc, axis=1).tolist() # 6 values
     delta_stds = np.std(delta_mfcc, axis=1).tolist()   # 6 values
 
@@ -152,5 +171,6 @@ def extract_48_acoustic_features(
     assert len(features) == 48, f"Extracted {len(features)} features, expected 48"
 
     feat_arr = np.array(features, dtype=np.float64).reshape(1, -1)
-    # Clean infinities or NaNs if any remain
-    return np.nan_to_num(feat_arr, nan=0.0, posinf=0.0, neginf=0.0)
+    # Convert infinities to nan so SimpleImputer handles them
+    feat_arr = np.where(np.isinf(feat_arr), np.nan, feat_arr)
+    return feat_arr

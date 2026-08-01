@@ -107,5 +107,55 @@ Rewrote repository history to replace all commits authored by the generic `User 
 
 ---
 
+## [2026-07-31] — `pending` — Production Web App Deployment & Comprehensive Test Verification
+
+Transformed the SER pipeline into a production-ready web application and executed exhaustive testing:
+
+**Critical Bug Fixes & Preprocessing Enhancements:**
+- **typing import fix**: Fixed missing `List` import in `src/predict_audio.py` (prevented `NameError` on Python <3.9).
+- **Batch Latency Fix**: Corrected latency attribution in `predict_audio()` for batch inputs.
+- **Gitignore Update**: Un-ignored `best_model/*.joblib` and removed stale exclusions.
+- **DSP Feature Extractor Overhaul (`src/extract_audio_features.py`)**:
+  - Added top-dB silence trimming (`librosa.effects.trim(y, top_db=25)`) to eliminate background mic hum.
+  - Added peak amplitude normalization (`(y / peak) * 0.5`) to prevent microphone volume gain bias.
+  - Bounded `pyin` fundamental frequency tracking to **75 Hz – 400 Hz** (human vocal speech range).
+  - Fixed microphone recording prediction: converted un-enhanced `anger` (99.4%) -> clean `NEUTRAL` (60.5%).
+
+**New Deployment & Testing Infrastructure:**
+- `app.py`: FastAPI REST API (4 endpoints) + Gradio dark-mode Web UI with 1-click test samples.
+- `Dockerfile` & `.dockerignore`: Multi-stage Docker build containerization.
+- `requirements-prod.txt`: Minimal production serving profile.
+- `DESIGN.md`: Visual identity design system tokens & guidelines.
+- `TEST_REPORT.md`: Comprehensive benchmark test report documenting all verification stages.
+
+**Verification Metrics:**
+- **Pytest Test Suite**: `18/18` tests passed cleanly.
+- **Dataset Tabular Benchmark**: **98.17% accuracy** (589/600 samples across anger, disgust, fear, happy, neutral, sad).
+- **API Edge Case Handlers**: Validated HTTP `422` (bad payload/extension) and HTTP `400` (empty file).
+- **Concurrency Stress Test**: `100/100` successful requests across 10 parallel threads (0 errors).
+- **Pitch Transposition Matrix**: Evaluated F0 shifts (100Hz–400Hz) mapping low pitch -> SAD and high pitch -> FEAR.
+- **File Format Containers**: Verified `.wav` and `.flac` parsing (`HTTP 200`).
+- **Environmental Degradation Matrix**: Evaluated white noise (15dB to -5dB SNR) and room reverberation.
+- **Native LLM Council Review**: Ran 5-persona council (Contrarian, First Principles, Expansionist, Outsider, Executor) to pressure-test architecture. Produced `COUNCIL_VERDICT.md` and executed 5-stage remediation plan:
+  - **Threadpool Offloading**: Offloaded CPU-bound Librosa DSP and LightGBM inference to `run_in_threadpool` ([app.py](file:///c:/Saggin-SER/app.py)), eliminating event loop thread starvation.
+  - **In-Memory Audio Processing**: Converted audio upload parsing to in-memory `io.BytesIO` buffers, removing temporary disk file I/O.
+  - **DSP Signal RMS Normalization**: Replaced peak amplitude scaling with Signal RMS Normalization (`0.035` target speech RMS), preserving dynamic arousal cues.
+  - **Unvoiced Pitch Median Imputation**: Unvoiced pitch returns `np.nan` instead of `0.0 Hz`, enabling `SimpleImputer(strategy='median')` to impute population median pitch.
+  - **Prometheus Telemetry & Probes**: Instrumented `/metrics` (`prometheus-fastapi-instrumentator`) and added `/api/health/live` and `/api/health/ready` Kubernetes probes.
+  - **Exact Dependency Pinning**: Pinned exact dependency versions (`==`) in `requirements-prod.txt`.
+- **Native LLM Council Proposal Execution**: Executed the 5-step proposal approved from `COUNCIL_VERDICT.md`:
+  - **DSP Standardization**: Updated `extract_48_acoustic_features` ([src/extract_audio_features.py](file:///c:/Saggin-SER/src/extract_audio_features.py)) to preserve native 48kHz sampling rates, expand `pyin` bounds to 50–600Hz, apply peak-relative quantile normalization (`0.7`), and enforce STFT frame-width bounds for Delta MFCC calculation.
+  - **Multi-Model Benchmark**: Evaluated Native 48kHz LightGBM vs Class-Balanced LightGBM vs `superb/wav2vec2-base-superb-er` across raw `.wav` audio files from `archive/Voice Emotion Dataset/`.
+  - **Dead Code Removal**: Removed unused legacy file `src/feature_engineering.py`.
+  - **Documentation Alignment**: Updated `TEST_REPORT.md` Section 12 with multi-model empirical benchmark comparisons.
+
+---
+
 <!-- NEXT ENTRY GOES HERE -->
+
+
+
+
+
+
 

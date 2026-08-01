@@ -11,7 +11,7 @@ import time
 import argparse
 import joblib
 import numpy as np
-from typing import Dict, Any, Union
+from typing import Dict, Any, List, Union
 
 # Ensure project root is in python path
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -115,6 +115,10 @@ class SERAudioPredictor:
         if isinstance(result, dict):
             result["dsp_latency_ms"] = dsp_time_ms
             result["total_latency_ms"] = total_time_ms
+        elif isinstance(result, list):
+            for item in result:
+                item["dsp_latency_ms"] = dsp_time_ms / len(result)
+                item["total_latency_ms"] = total_time_ms / len(result)
         return result
 
 def main():
