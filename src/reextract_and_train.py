@@ -2,6 +2,9 @@
 Re-extract tabular features from raw audio corpus and train a class-balanced LightGBM model.
 
 Guarantees 100% DSP feature extraction parity between offline training and live inference.
+
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
 """
 
 import os
@@ -9,6 +12,8 @@ import sys
 import time
 import random
 import logging
+import datetime
+import shutil
 import joblib
 import numpy as np
 import pandas as pd
@@ -33,6 +38,53 @@ ARCHIVE_DIR = os.path.join(PROJECT_ROOT, "archive", "Voice Emotion Dataset")
 BEST_MODEL_DIR = os.path.join(PROJECT_ROOT, "best_model")
 OUTPUT_CSV = os.path.join(PROJECT_ROOT, "dataset", "reextracted_raw_emotions.csv")
 EMOTIONS = ["anger", "disgust", "fear", "happy", "neutral", "sad"]
+
+
+def backup_production_assets(best_model_dir: str):
+    """
+    Backs up existing serialized model assets from best_model/ into best_model/backup/backup_<timestamp>/
+    before overwriting them.
+    """
+    if not os.path.exists(best_model_dir):
+        return None
+
+    joblib_files = [
+        f for f in os.listdir(best_model_dir)
+        if f.endswith(".joblib") and os.path.isfile(os.path.join(best_model_dir, f))
+    ]
+    if not joblib_files:
+        return None
+
+    timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_dir = os.path.join(best_model_dir, "backup", f"backup_{timestamp}")
+    os.makedirs(backup_dir, exist_ok=True)
+
+    backed_up = []
+    for fname in joblib_files:
+        src = os.path.join(best_model_dir, fname)
+        dst = os.path.join(backup_dir, fname)
+        shutil.copy2(src, dst)
+        backed_up.append(fname)
+
+    logger.info(f"Backed up {len(backed_up)} model asset(s) to {backup_dir}")
+    return backup_dir
+
+
+def cleanup_orphan_assets(best_model_dir: str):
+    """Remove legacy/orphan joblib files without ser_optuna_ prefix."""
+    legacy_files = [
+        "ser_imputer.joblib",
+        "ser_scaler.joblib",
+        "ser_label_encoder.joblib"
+    ]
+    for fname in legacy_files:
+        fpath = os.path.join(best_model_dir, fname)
+        if os.path.exists(fpath):
+            try:
+                os.remove(fpath)
+                logger.info(f"Removed legacy orphan asset: {fpath}")
+            except Exception as e:
+                logger.warning(f"Failed to remove orphan asset {fpath}: {e}")
 
 
 def collect_raw_audio_files(max_per_class: int = 30) -> List[Tuple[str, str]]:
@@ -159,10 +211,13 @@ def train_balanced_lightgbm(df: pd.DataFrame):
     final_model.fit(X_scl, y)
     
     os.makedirs(BEST_MODEL_DIR, exist_ok=True)
+    backup_production_assets(BEST_MODEL_DIR)
+    cleanup_orphan_assets(BEST_MODEL_DIR)
+
     joblib.dump(final_model, os.path.join(BEST_MODEL_DIR, "ser_optuna_lightgbm.joblib"))
-    joblib.dump(final_scaler, os.path.join(BEST_MODEL_DIR, "ser_scaler.joblib"))
-    joblib.dump(final_imputer, os.path.join(BEST_MODEL_DIR, "ser_imputer.joblib"))
-    joblib.dump(label_encoder, os.path.join(BEST_MODEL_DIR, "ser_label_encoder.joblib"))
+    joblib.dump(final_scaler, os.path.join(BEST_MODEL_DIR, "ser_optuna_scaler.joblib"))
+    joblib.dump(final_imputer, os.path.join(BEST_MODEL_DIR, "ser_optuna_imputer.joblib"))
+    joblib.dump(label_encoder, os.path.join(BEST_MODEL_DIR, "ser_optuna_encoder.joblib"))
     
     logger.info(f"Saved retrained model and preprocessing assets to {BEST_MODEL_DIR}")
 

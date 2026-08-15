@@ -1,3 +1,12 @@
+"""
+Speech Emotion Recognition (SER) — Concurrency, Stress & Robustness Tests.
+
+Validates multi-threaded safety, corrupted input handling, and cache collision prevention.
+
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
+"""
+
 import os
 import sys
 import numpy as np

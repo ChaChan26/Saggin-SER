@@ -1,3 +1,12 @@
+"""
+Speech Emotion Recognition (SER) — Boosted Training & Optuna Tuning Pipeline.
+
+Implements Bayesian hyperparameter optimization and K-Fold cross-validation for LightGBM.
+
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
+"""
+
 import datetime
 import json
 import os

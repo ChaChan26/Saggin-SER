@@ -7,6 +7,10 @@ scratch/
 # Large binary model files (exclude by default)
 *.joblib
 *.pth
+*.safetensors
+*.bin
+*.onnx
+best_model/wav2vec2_ser_finetuned/
 # BUT track production model checkpoint
 !best_model/*.joblib
 
@@ -25,9 +29,18 @@ archive/Voice Emotion Dataset/
 test_audio_samples/
 sample_audio/
 
-# Numba JIT cache
+# Numba JIT & Pytest cache
 .numba_cache/
+.pytest_cache/
+
+# Offline Backups & Archives
+*.zip
+*.tar.gz
+*.rar
+*.7z
+Saggin_SER_core_backup.zip
 
 # Agent workspace
 .agents/
+
 

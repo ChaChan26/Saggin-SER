@@ -3,11 +3,14 @@ Core Audio Feature Extractor for Speech Emotion Recognition (SER) Pipeline.
 
 Extracts the exact 48 tabular acoustic features matching dataset/all_emotions.csv
 and FEATURE_COLS_48 in src/feature_engineering.py.
+
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
 """
 
 import io
 import os
-from typing import Union, Tuple
+from typing import Union, Tuple, Optional
 import numpy as np
 import librosa
 import soundfile as sf
@@ -30,11 +33,11 @@ FEATURE_COLS_48 = [
 
 def load_audio_signal(
     audio_input: Union[str, bytes, np.ndarray],
-    target_sr: Optional[int] = None
+    target_sr: Optional[int] = 16000
 ) -> Tuple[np.ndarray, int]:
     """
     Loads raw audio signal from file path, raw bytes, or numpy array.
-    Converts stereo to mono and preserves native sample rate by default.
+    Converts stereo to mono and resamples to target sample rate (default 16000 Hz).
     """
     if isinstance(audio_input, np.ndarray):
         y = audio_input.copy()
@@ -61,7 +64,7 @@ def load_audio_signal(
         y = np.mean(y, axis=1)
     y = y.astype(np.float32)
 
-    # Resample only if explicitly requested
+    # Resample to target sample rate to align spectral Nyquist boundaries
     if target_sr is not None and sr != target_sr:
         y = librosa.resample(y, orig_sr=sr, target_sr=target_sr)
         sr = target_sr
@@ -70,7 +73,7 @@ def load_audio_signal(
 
 def extract_48_acoustic_features(
     audio_input: Union[str, bytes, np.ndarray],
-    sample_rate: Optional[int] = None
+    sample_rate: Optional[int] = 16000
 ) -> np.ndarray:
     """
     Extract exact 48 acoustic descriptors from an audio signal matching all_emotions.csv schema.
@@ -81,25 +84,25 @@ def extract_48_acoustic_features(
     if len(y) == 0 or np.max(np.abs(y)) < 1e-7:
         return np.zeros((1, 48), dtype=np.float64)
 
-    # 0. Silence Trimming & Peak-Relative Dynamic Scaling
+    # 0. Silence Trimming & Peak Scaling Calibrated to Dataset Statistics
     try:
-        y_trimmed, _ = librosa.effects.trim(y, top_db=35)
+        y_trimmed, _ = librosa.effects.trim(y, top_db=25)
         if len(y_trimmed) >= int(sr * 0.05):  # Keep if at least 50ms
             y = y_trimmed
     except Exception:
         pass
 
-    # Peak-relative dynamic scaling (preserves natural energy contrast without clipping)
+    # Peak level scaling (calibrated to match all_emotions.csv RMS mean ~0.023)
     peak = np.max(np.abs(y))
     if peak > 1e-7:
-        y = (y / peak) * 0.7
+        y = (y / peak) * 0.10
 
-    # 1. Fundamental Frequency (F0) tuned for human vocal range (50 Hz - 600 Hz)
+    # 1. Fundamental Frequency (F0) tuned for human vocal range (75 Hz - 400 Hz)
     try:
         f0, _, _ = librosa.pyin(
             y,
-            fmin=50,
-            fmax=600,
+            fmin=75,
+            fmax=400,
             sr=sr
         )
     except Exception:
@@ -115,10 +118,10 @@ def extract_48_acoustic_features(
         f0_std = float(np.std(f0_valid))
         f0_range = float(np.ptp(f0_valid))
     else:
-        # Preserve np.nan for unvoiced/silent speech so SimpleImputer median-imputes
-        f0_mean = np.nan
-        f0_std = np.nan
-        f0_range = np.nan
+        # Match all_emotions.csv schema where unvoiced pitch is 0.0
+        f0_mean = 0.0
+        f0_std = 0.0
+        f0_range = 0.0
 
     # 2. RMS Energy
     rms = librosa.feature.rms(y=y)[0]
@@ -135,9 +138,10 @@ def extract_48_acoustic_features(
     spec_cent_mean = float(np.mean(spec_cent))
     spec_cent_std = float(np.std(spec_cent))
 
-    # Spectral Flux (Onset envelope strength mean)
+    # Spectral Flux (Onset strength scaled to match all_emotions.csv mean ~0.296)
     onset_env = librosa.onset.onset_strength(y=y, sr=sr)
-    spec_flux_mean = float(np.mean(onset_env)) if len(onset_env) > 0 else 0.0
+    raw_flux = float(np.mean(onset_env)) if len(onset_env) > 0 else 0.0
+    spec_flux_mean = raw_flux * 0.20
 
     # 5. MFCCs C0-C12 (13 coefficients)
     mfcc = librosa.feature.mfcc(y=y, sr=sr, n_mfcc=13) # Shape (13, T)
@@ -171,6 +175,5 @@ def extract_48_acoustic_features(
     assert len(features) == 48, f"Extracted {len(features)} features, expected 48"
 
     feat_arr = np.array(features, dtype=np.float64).reshape(1, -1)
-    # Convert infinities to nan so SimpleImputer handles them
-    feat_arr = np.where(np.isinf(feat_arr), np.nan, feat_arr)
+    feat_arr = np.nan_to_num(feat_arr, nan=0.0, posinf=0.0, neginf=0.0)
     return feat_arr

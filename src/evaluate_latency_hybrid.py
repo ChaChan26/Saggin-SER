@@ -1,3 +1,12 @@
+"""
+Speech Emotion Recognition (SER) — Latency Benchmark Evaluation Script.
+
+Measures throughput, P50/P95/P99 latency, and feature caching performance under load.
+
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
+"""
+
 import os
 import sys
 import pandas as pd

@@ -1,3 +1,10 @@
+"""
+Speech Emotion Recognition (SER) Ultimate Stacking Ensemble Pipeline.
+
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
+"""
+
 # ===========================================================================
 # Speech Emotion Recognition (SER) Ultimate Stacking Ensemble Pipeline
 # ===========================================================================

@@ -1,3 +1,10 @@
+"""
+Speech Emotion Recognition (SER) — Archived Optuna Tuning Pipeline.
+
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
+"""
+
 import json
 import os
 import warnings

@@ -1,3 +1,10 @@
+"""
+Speech Emotion Recognition (SER) — Archived Class Balancing Improvement Script.
+
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
+"""
+
 import os
 import numpy as np
 import pandas as pd

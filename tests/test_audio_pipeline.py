@@ -1,6 +1,9 @@
 """
 Unit tests for Speech Emotion Recognition (SER) core audio feature extractor,
 prediction pipeline, and FastAPI REST API endpoints.
+
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
 """
 
 import os
@@ -99,6 +102,24 @@ def test_non_16k_sample_rate_prediction():
 
     res = predictor.predict_audio(audio_signal, sample_rate=44100)
     assert "predicted_label" in res
+
+def test_predict_audio_batch_predictor():
+    predictor = SERAudioPredictor()
+    sr = 16000
+    t1 = np.linspace(0, 1.0, sr)
+    audio1 = np.sin(2 * np.pi * 440 * t1).astype(np.float32)
+    t2 = np.linspace(0, 1.0, sr)
+    audio2 = np.sin(2 * np.pi * 880 * t2).astype(np.float32)
+
+    results = predictor.predict_audio_batch([audio1, audio2])
+    assert isinstance(results, list)
+    assert len(results) == 2
+    for res in results:
+        assert "predicted_label" in res
+        assert "confidence" in res
+        assert "dsp_latency_ms" in res
+        assert "total_latency_ms" in res
+
 
 
 # ──────────────────────────────────────────────
@@ -238,3 +259,57 @@ class TestPredictAudioEndpoint:
     def test_no_file_returns_error(self, api_client):
         resp = api_client.post("/api/predict/audio")
         assert resp.status_code == 422
+
+
+class TestPredictAudioBatchEndpoint:
+    def test_valid_batch_wav_upload(self, api_client):
+        wav_data_1 = _make_wav_bytes(duration_s=1.0, freq=440.0)
+        wav_data_2 = _make_wav_bytes(duration_s=0.8, freq=880.0)
+        wav_data_3 = _make_wav_bytes(duration_s=1.2, freq=220.0)
+
+        files = [
+            ("files", ("audio1.wav", wav_data_1, "audio/wav")),
+            ("files", ("audio2.wav", wav_data_2, "audio/wav")),
+            ("files", ("audio3.wav", wav_data_3, "audio/wav")),
+        ]
+
+        resp = api_client.post("/api/predict/audio/batch", files=files)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert isinstance(data, list)
+        assert len(data) == 3
+
+        for i, item in enumerate(data):
+            assert "filename" in item
+            assert item["filename"] == f"audio{i+1}.wav"
+            assert "predicted_label" in item
+            assert item["predicted_label"] in {"anger", "disgust", "fear", "happy", "neutral", "sad"}
+            assert 0.0 <= item["confidence"] <= 1.0
+            assert "probabilities" in item
+            assert len(item["probabilities"]) == 6
+            assert "latency_ms" in item
+            assert "dsp_latency_ms" in item
+            assert "total_latency_ms" in item
+
+    def test_empty_batch_rejected(self, api_client):
+        resp = api_client.post("/api/predict/audio/batch")
+        assert resp.status_code == 422
+
+    def test_empty_file_in_batch_rejected(self, api_client):
+        wav_data = _make_wav_bytes(duration_s=1.0)
+        files = [
+            ("files", ("valid.wav", wav_data, "audio/wav")),
+            ("files", ("empty.wav", b"", "audio/wav")),
+        ]
+        resp = api_client.post("/api/predict/audio/batch", files=files)
+        assert resp.status_code == 400
+
+    def test_invalid_extension_in_batch_rejected(self, api_client):
+        wav_data = _make_wav_bytes(duration_s=1.0)
+        files = [
+            ("files", ("valid.wav", wav_data, "audio/wav")),
+            ("files", ("invalid.txt", b"invalid data", "text/plain")),
+        ]
+        resp = api_client.post("/api/predict/audio/batch", files=files)
+        assert resp.status_code == 422
+

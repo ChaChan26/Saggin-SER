@@ -4,6 +4,9 @@ Speech Emotion Recognition (SER) — Production Web Application.
 FastAPI REST API + Gradio Web UI for real-time emotion classification
 from audio files or pre-extracted acoustic features.
 
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
+
 Start locally:
     uvicorn app:app --host 0.0.0.0 --port 7860 --reload
 
@@ -97,6 +100,19 @@ class PredictionResult(BaseModel):
     latency_ms: float
     dsp_latency_ms: Optional[float] = None
     total_latency_ms: Optional[float] = None
+    tier_evaluated: Optional[str] = None
+
+class BatchAudioResult(BaseModel):
+    """Structured emotion prediction response for a single file in batch processing."""
+    filename: str
+    predicted_label: str
+    confidence: float
+    probabilities: Dict[str, float]
+    latency_ms: float
+    dsp_latency_ms: Optional[float] = None
+    total_latency_ms: Optional[float] = None
+    tier_evaluated: Optional[str] = None
+
 
 class HealthResponse(BaseModel):
     """Health check response."""
@@ -288,9 +304,73 @@ async def predict_audio(file: UploadFile = File(..., description="Audio file (.w
         raise HTTPException(status_code=500, detail=f"Audio processing error: {e}")
 
 
+@app.post("/api/predict/audio/batch", response_model=List[BatchAudioResult], tags=["Prediction"])
+async def predict_audio_batch(files: List[UploadFile] = File(..., description="List of audio files (.wav, .mp3, .flac, .ogg, .m4a)")):
+    """
+    Predict emotion from a batch of uploaded audio files.
+    Processes audio completely in-memory via threadpool execution.
+    """
+    if not PREDICTOR:
+        raise HTTPException(status_code=503, detail="Model not loaded.")
+
+    if not files or len(files) == 0:
+        raise HTTPException(status_code=400, detail="No audio files provided in batch upload.")
+
+    filenames = []
+    contents = []
+
+    for file in files:
+        fname = file.filename or "audio_file"
+        filenames.append(fname)
+
+        ext = os.path.splitext(fname)[1].lower()
+        if ext and ext not in ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Unsupported file format '{ext}' in file '{fname}'. Accepted: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
+            )
+
+        if file.size and file.size > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File '{fname}' too large ({file.size / (1024*1024):.1f} MB). Maximum: {MAX_UPLOAD_BYTES / (1024*1024):.0f} MB."
+            )
+
+        try:
+            content = await file.read()
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Failed to read uploaded audio stream for '{fname}': {e}")
+
+        if len(content) > MAX_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File '{fname}' body exceeded size limit ({len(content) / (1024*1024):.1f} MB)."
+            )
+
+        if len(content) == 0:
+            raise HTTPException(status_code=400, detail=f"Empty audio file provided: '{fname}'.")
+
+        contents.append(content)
+
+    try:
+        raw_results = await run_in_threadpool(PREDICTOR.predict_audio_batch, contents)
+        batch_results = []
+        for fname, res in zip(filenames, raw_results):
+            item_dict = dict(res)
+            item_dict["filename"] = fname
+            batch_results.append(BatchAudioResult(**item_dict))
+        return batch_results
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        logger.exception("Batch audio prediction failed")
+        raise HTTPException(status_code=500, detail=f"Batch audio processing error: {e}")
+
+
 # ──────────────────────────────────────────────
 # Gradio Web Interface
 # ──────────────────────────────────────────────
+
 
 def _build_gradio_app():
     """Constructs the Gradio web interface for SER."""
@@ -371,6 +451,49 @@ def _build_gradio_app():
             logger.exception("Gradio prediction error")
             return {}, f"❌ **Error processing audio:** `{str(e)}`"
 
+    def predict_from_audio_batch(file_list):
+        """Gradio callback for batch audio prediction."""
+        if not file_list:
+            return None, "📁 *Please upload one or more audio files to run batch analysis.*"
+
+        try:
+            audio_paths = []
+            filenames = []
+            for file_obj in file_list:
+                if isinstance(file_obj, str):
+                    audio_paths.append(file_obj)
+                    filenames.append(os.path.basename(file_obj))
+                elif hasattr(file_obj, "name"):
+                    audio_paths.append(file_obj.name)
+                    filenames.append(os.path.basename(file_obj.name))
+
+            if not audio_paths:
+                return None, "⚠️ *No valid audio files provided.*"
+
+            raw_results = PREDICTOR.predict_audio_batch(audio_paths)
+
+            rows = []
+            for fname, res in zip(filenames, raw_results):
+                label = res["predicted_label"]
+                emoji = EMOTION_EMOJI.get(label, "🎵")
+                conf_str = f"{res['confidence'] * 100:.1f}%"
+                dsp_ms = round(res.get("dsp_latency_ms", 0), 2)
+                inf_ms = round(res.get("latency_ms", 0), 2)
+                total_ms = round(res.get("total_latency_ms", 0), 2)
+                rows.append([fname, f"{emoji} {label.upper()}", conf_str, dsp_ms, inf_ms, total_ms])
+
+            avg_latency = np.mean([r[5] for r in rows]) if rows else 0.0
+
+            summary_md = f"""### 📊 Batch Evaluation Summary
+- **Total Files Analyzed**: `{len(rows)}`
+- **Average Pipeline Latency**: `{avg_latency:.2f} ms` per file
+"""
+            return rows, summary_md
+
+        except Exception as e:
+            logger.exception("Gradio batch prediction error")
+            return None, f"❌ **Error processing batch audio:** `{str(e)}`"
+
     _theme = gr.themes.Base(
         primary_hue=gr.themes.colors.violet,
         secondary_hue=gr.themes.colors.cyan,
@@ -408,51 +531,86 @@ def _build_gradio_app():
         </div>
         """)
 
-        with gr.Row():
-            with gr.Column(scale=1):
-                audio_input = gr.Audio(
-                    label="🎤 Record Audio or Upload (.wav, .mp3, .flac)",
-                    type="filepath",
-                    sources=["upload", "microphone"],
+        with gr.Tabs():
+            with gr.Tab("🎙️ Single Audio Prediction"):
+                with gr.Row():
+                    with gr.Column(scale=1):
+                        audio_input = gr.Audio(
+                            label="🎤 Record Audio or Upload (.wav, .mp3, .flac)",
+                            type="filepath",
+                            sources=["upload", "microphone"],
+                        )
+                        predict_btn = gr.Button(
+                            "🔍 Detect Emotion",
+                            variant="primary",
+                            size="lg",
+                        )
+
+                        sample_files = [
+                            os.path.join("sample_audio", "sample_speech_tone.wav"),
+                            os.path.join("sample_audio", "sample_high_pitch.wav"),
+                            os.path.join("sample_audio", "sample_low_pitch.wav"),
+                        ]
+                        existing_samples = [f for f in sample_files if os.path.exists(f)]
+                        if existing_samples:
+                            gr.Examples(
+                                examples=existing_samples,
+                                inputs=audio_input,
+                                label="⚡ Quick Test Samples (Click one to load)",
+                            )
+
+                    with gr.Column(scale=1):
+                        label_output = gr.Label(
+                            label="🏆 Detected Emotion Probabilities",
+                            num_top_classes=6,
+                        )
+                        latency_output = gr.Markdown(
+                            value="*Click 'Detect Emotion' or choose a sample to see performance metrics.*"
+                        )
+
+                predict_btn.click(
+                    fn=predict_from_audio,
+                    inputs=[audio_input],
+                    outputs=[label_output, latency_output],
                 )
-                predict_btn = gr.Button(
-                    "🔍 Detect Emotion",
-                    variant="primary",
-                    size="lg",
+                audio_input.change(
+                    fn=predict_from_audio,
+                    inputs=[audio_input],
+                    outputs=[label_output, latency_output],
                 )
 
-                sample_files = [
-                    os.path.join("sample_audio", "sample_speech_tone.wav"),
-                    os.path.join("sample_audio", "sample_high_pitch.wav"),
-                    os.path.join("sample_audio", "sample_low_pitch.wav"),
-                ]
-                existing_samples = [f for f in sample_files if os.path.exists(f)]
-                if existing_samples:
-                    gr.Examples(
-                        examples=existing_samples,
-                        inputs=audio_input,
-                        label="⚡ Quick Test Samples (Click one to load)",
-                    )
+            with gr.Tab("📁 Batch Audio Evaluation"):
+                with gr.Row():
+                    with gr.Column(scale=1):
+                        batch_audio_input = gr.File(
+                            label="📁 Upload Multiple Audio Files (.wav, .mp3, .flac)",
+                            file_count="multiple",
+                            file_types=["audio"],
+                        )
+                        batch_predict_btn = gr.Button(
+                            "📊 Run Batch Analysis",
+                            variant="primary",
+                            size="lg",
+                        )
 
-            with gr.Column(scale=1):
-                label_output = gr.Label(
-                    label="🏆 Detected Emotion Probabilities",
-                    num_top_classes=6,
-                )
-                latency_output = gr.Markdown(
-                    value="*Click 'Detect Emotion' or choose a sample to see performance metrics.*"
+                    with gr.Column(scale=1):
+                        batch_summary_output = gr.Markdown(
+                            value="*Upload multiple audio files and click 'Run Batch Analysis' to view predictions.*"
+                        )
+
+                batch_df_output = gr.Dataframe(
+                    headers=["Filename", "Emotion", "Confidence", "DSP Latency (ms)", "Inference Latency (ms)", "Total Latency (ms)"],
+                    datatype=["str", "str", "str", "number", "number", "number"],
+                    label="📋 Batch Audio Prediction Results",
+                    wrap=True,
                 )
 
-        predict_btn.click(
-            fn=predict_from_audio,
-            inputs=[audio_input],
-            outputs=[label_output, latency_output],
-        )
-        audio_input.change(
-            fn=predict_from_audio,
-            inputs=[audio_input],
-            outputs=[label_output, latency_output],
-        )
+                batch_predict_btn.click(
+                    fn=predict_from_audio_batch,
+                    inputs=[batch_audio_input],
+                    outputs=[batch_df_output, batch_summary_output],
+                )
+
 
         gr.HTML("""
         <div style="text-align: center; padding: 24px 16px 8px; border-top: 1px solid rgba(148, 163, 184, 0.12); margin-top: 24px;">

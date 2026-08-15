@@ -1,3 +1,12 @@
+"""
+Speech Emotion Recognition (SER) — Self-Supervised Speech Representation Embedding Extractor.
+
+Extracts dense 768-dimensional latent embeddings from raw audio waveforms using Wav2Vec2.
+
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
+"""
+
 import os
 import sys
 import logging

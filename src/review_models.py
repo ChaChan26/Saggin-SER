@@ -1,3 +1,13 @@
+"""
+Speech Emotion Recognition (SER) — Cross-Architecture Model Review & Benchmarking.
+
+Evaluates all model checkpoints (LightGBM, XGBoost, CatBoost, PyTorch MLP, Ensembles)
+across standardized metrics (F1, Cohen Kappa, Confusion Matrices).
+
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
+"""
+
 import os
 import json
 import warnings

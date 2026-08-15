@@ -1,3 +1,13 @@
+"""
+Speech Emotion Recognition (SER) — Production LightGBM Training Pipeline.
+
+Trains the best-performing standalone LightGBM classifier with stratified 80/20 split,
+median imputation, and standard scaling on 48 acoustic features.
+
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
+"""
+
 import datetime
 import json
 import os

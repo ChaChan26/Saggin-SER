@@ -1,3 +1,13 @@
+"""
+Speech Emotion Recognition (SER) — Per-Class Threshold Optimization.
+
+Optimizes post-processing decision thresholds via Nelder-Mead and Bayesian methods
+to maximize macro and weighted F1 scores on imbalanced emotion distributions.
+
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
+"""
+
 import json
 import os
 import sys

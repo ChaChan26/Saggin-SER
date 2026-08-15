@@ -1,3 +1,12 @@
+"""
+Speech Emotion Recognition (SER) — Latency-Optimized Inference & Feature Caching.
+
+Thread-safe, sub-millisecond in-memory inference wrapper with O(1) quantized key caching.
+
+Author: ChaChan26 <minhharry2006@gmail.com>
+Copyright (c) 2026 ChaChan26. All rights reserved.
+"""
+
 import os
 import time
 import math

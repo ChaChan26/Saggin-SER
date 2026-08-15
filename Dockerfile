@@ -5,6 +5,7 @@ RUN apt-get update && apt-get install -y \
     libsndfile1 \
     ffmpeg \
     curl \
+    libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 # Create non-root user and group for container security
@@ -13,6 +14,7 @@ RUN groupadd -r appgroup && useradd -r -g appgroup -d /app -s /sbin/nologin appu
 # Set environment variables
 ENV OMP_NUM_THREADS=1 \
     NUMBA_CACHE_DIR=/tmp/numba_cache \
+    MPLCONFIGDIR=/tmp/matplotlib_cache \
     PYTHONUNBUFFERED=1
 
 WORKDIR /app
@@ -27,7 +29,7 @@ COPY best_model/ best_model/
 COPY app.py .
 
 # Set permissions for non-root user
-RUN chown -R appuser:appgroup /app /tmp/numba_cache
+RUN mkdir -p /tmp/numba_cache /tmp/matplotlib_cache && chown -R appuser:appgroup /app /tmp/numba_cache /tmp/matplotlib_cache
 
 USER appuser
 

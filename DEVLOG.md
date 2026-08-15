@@ -151,7 +151,68 @@ Transformed the SER pipeline into a production-ready web application and execute
 
 ---
 
+## [2026-08-01] — `milestone-1` — R1 Docker Runtime Verification & Pipeline Safety Guards
+
+Fixed Dockerfile dependencies by adding `libgomp1` (LightGBM OpenMP support) and pre-creating cache directories (`/tmp/numba_cache`, `/tmp/matplotlib_cache`) before non-root `chown`. Standardized asset serialization in `src/reextract_and_train.py` to `ser_optuna_*` prefix, matching `predict_audio.py` and `app.py`. Implemented automated checkpoint backup routine (`backup_production_assets`) and cleaned up legacy orphan asset files. Verified 100% test pass rate (`22/22` passed) and microservice `/api/health` probes.
+
+---
+
+## [2026-08-02] — `pending` — Raw Audio Wav2Vec2 Feature Benchmark Evaluation
+
+Implemented `src/evaluate_ssl_baseline.py` to establish a zero-shot raw audio baseline using Hugging Face Wav2Vec2 (`superb/wav2vec2-base-superb-er`).
+- Evaluated Wav2Vec2 vs LightGBM on 90 raw `.wav` audio samples (15 files per class across anger, disgust, fear, happy, neutral, sad) from `archive/Voice Emotion Dataset/`.
+- Ensured 16,000 Hz audio resampling for Wav2Vec2 compatibility.
+- Calculated per-class classification metrics (Precision, Recall, F1-Score) and overall accuracy.
+- Saved empirical benchmark metrics to `figures/ssl_benchmark_results.json`.
+
+---
+
+## [2026-08-02] — `calibrated` — Speech Emotion Recognition (SER) Feature Calibration & Domain Alignment
+
+- **Root Cause Diagnosis**: Identified feature scaling discrepancy causing `SERAudioPredictor` to collapse to predicting `anger` for 100% of raw `.wav` audio files. Root causes were forced peak amplification (`0.7` peak forced RMS to ~0.073 vs dataset mean 0.023), unscaled `Spectral_flux_mean` (Z-score +4.26), native 48kHz spectral Nyquist shift (~3080 Hz vs dataset mean 2266 Hz), and median-imputed unvoiced F0 pitch.
+- **DSP Extractor Calibration (`src/extract_audio_features.py`)**:
+  - Enforced `target_sr=16000` by default to match 16 kHz spectral Nyquist boundaries.
+  - Adjusted peak level scaling to `0.10` matching `all_emotions.csv` population RMS energy distribution (~0.023).
+  - Scaled `librosa.onset.onset_strength` by `0.20` to align `Spectral_flux_mean` with dataset mean (~0.296).
+  - Updated unvoiced F0 tracking (`fmin=75, fmax=400`) to return `0.0` matching `all_emotions.csv` schema.
+- **Verification & Regression Safety**:
+  - **Pytest Unit Tests**: Passed `22/22` unit tests cleanly (`py -m pytest -v`).
+  - **Raw Audio Benchmark**: Evaluated `SERAudioPredictor` and `superb/wav2vec2-base-superb-er` on 90 raw `.wav` audio files from `archive/Voice Emotion Dataset/`.
+  - **Collapse Resolution**: Eliminated 100% anger collapse; predictions diversified across emotion classes.
+  - **Benchmark Report**: Archived updated metrics in `figures/ssl_benchmark_results.json`.
+
+---
+
+## [2026-08-02] — `batch-inference` — Batch Audio Endpoint & Web UI Diagnostics
+
+- **SERAudioPredictor (`src/predict_audio.py`)**: Added `predict_audio_batch()` method enabling multi-audio feature extraction and batched LightGBM matrix inference (`(N, 48)`) with per-file latency attribution (`dsp_latency_ms`, `total_latency_ms`).
+- **FastAPI REST API (`app.py`)**: Added `POST /api/predict/audio/batch` endpoint accepting `List[UploadFile]`, executing in-memory threadpool batch predictions, returning `List[BatchAudioResult]`, and validating file formats/sizes.
+- **Gradio Web Interface (`app.py`)**: Added tabbed navigation (`gr.Tabs()`) with a dedicated `📁 Batch Audio Evaluation` tab supporting multi-file upload, formatted prediction Dataframe, and evaluation summary statistics.
+- **Test Suite (`tests/test_audio_pipeline.py`)**: Expanded unit test coverage with `test_predict_audio_batch_predictor` and `TestPredictAudioBatchEndpoint` (valid multi-wav upload, empty batch rejection, empty file in batch rejection, invalid extension handling). Verified **23/23 unit tests passed cleanly**.
+
+## [2026-08-03] — `ssl-cascade` — Native LLM Council Review, Wav2Vec2 Fine-Tuning & ONNX INT8 Cascade Engine
+
+- **Native LLM Council Review**: Conducted a 5-persona council debate (Contrarian, First Principles, Expansionist, Outsider, Executor) evaluating SSL Fine-Tuning and Hybrid Deep Learning architectures. Produced `COUNCIL_VERDICT.md` approving a Two-Tier Cascade Predictor Engine.
+- **Wav2Vec2 Fine-Tuning Pipeline (`src/train_ssl_finetune.py`)**: Built stem-aware audio dataset splitter and PyTorch/Hugging Face fine-tuning pipeline for 6-class SER (`anger`, `disgust`, `fear`, `happy`, `neutral`, `sad`).
+- **ONNX Dynamic INT8 Quantization (`src/export_onnx.py`)**: Exported fine-tuned Wav2Vec2 checkpoint to ONNX format and applied INT8 dynamic quantization (`onnxruntime.quantization`). Reduced model memory size from **360.98 MB -> 90.97 MB**.
+- **Two-Tier Cascade Predictor (`src/predict_audio.py`)**: Integrated `ONNXSSEngine` into `SERAudioPredictor`. High-confidence predictions ($\ge 0.85$) return immediately via Tier 1 LightGBM (<15ms), while ambiguous predictions (<0.85) trigger Tier 2 ONNX INT8 Wav2Vec2 (~35-45ms).
+- **FastAPI Endpoint Integration (`app.py`)**: Extended `PredictionResult` and `BatchAudioResult` schemas with `tier_evaluated` metadata.
+- **Cascade Test Suite (`tests/test_ssl_cascade_pipeline.py`)**: Built new pytest test suite verifying ONNX availability, cascade routing, fallback handling, and latency SLA. **34/34 unit tests passed cleanly**.
+
+## [2026-08-15] — `f0d399d0` — IP Governance, Authorship Headers, Attribution Scaffolding & Offline Backup
+
+- **Work Protection & Authorship Lockdown**:
+  - **License & Legal Infrastructure**: Added MIT `LICENSE` under `ChaChan26 <minhharry2006@gmail.com>`.
+  - **Contributor & Attribution Matrices**: Created `CONTRIBUTORS.md` and `ATTRIBUTION.md` certifying 100% primary authorship, mapping exact commit hashes and module ownership.
+  - **In-File Author Headers**: Injected standard author attribution and 2026 copyright notice headers into all 17 Python modules (`app.py`, `src/*.py`, `tests/*.py`, and `archive/src/*.py`).
+  - **Git Identity Validation**: Verified `git config user.name` is `"ChaChan26"` and `git config user.email` is `"minhharry2006@gmail.com"`.
+  - **Offline Backup Archive**: Added `*.zip` to `.gitignore` and generated a complete offline `.zip` backup archive (`Saggin_SER_core_backup.zip`, 556.85 MB, SHA256: `799aefa46f167cec7baecca9859feb3006333811af4a27c0bb86b6fab3127115`) stored in repository root and agent artifact directory.
+  - **Syntax & Integrity Checks**: Successfully compiled all Python modules with zero syntax or import errors.
+
+---
+
 <!-- NEXT ENTRY GOES HERE -->
+
 
 
 
