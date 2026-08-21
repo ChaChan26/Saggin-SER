@@ -40,7 +40,18 @@ sample_audio/
 *.7z
 Saggin_SER_core_backup.zip
 
-# Agent workspace
+# Agent workspace, skills, rules & metadata (Strictly Private)
 .agents/
-
-
+.serena/
+.gemini/
+.claude/
+.cursor/
+.cursorrules
+.windsurf/
+.windsurfrules
+.copilot/
+skills/
+.skills/
+skill-observations/
+*.rule
+*.skill
