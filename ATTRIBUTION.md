@@ -24,6 +24,9 @@ The following commit log certifies historical and continuous ownership of all co
 
 | Commit Hash | Author | Timestamp | Commit Message / Milestone |
 | :--- | :--- | :--- | :--- |
+| `f7a6c0f8` | ChaChan26 `<minhharry2006@gmail.com>` | 2026-08-21 | `feat: probability calibration (temperature scaling), multi-criteria cascade routing, and cross-dataset benchmark suite` |
+| `595b868d` | ChaChan26 `<minhharry2006@gmail.com>` | 2026-08-21 | `docs(devlog): record full review remediation entry for commit 30fd7439` |
+| `30fd7439` | ChaChan26 `<minhharry2006@gmail.com>` | 2026-08-21 | `fix(review): remediate all 23 findings from full project audit` |
 | `f0d399d0` | ChaChan26 `<minhharry2006@gmail.com>` | 2026-08-15 | `feat: complete work protection, IP attribution scaffolding, and two-tier SSL cascade pipeline` |
 | `a32ae75a` | ChaChan26 `<minhharry2006@gmail.com>` | 2026-08-01 | `feat: production web app, DSP hardening, Docker, Prometheus, threshold & SSL pipeline prep` |
 | `01ed52c7` | ChaChan26 `<minhharry2006@gmail.com>` | 2026-07-26 | `feat: build core audio feature extractor, predictor pipeline, and test suite` |
