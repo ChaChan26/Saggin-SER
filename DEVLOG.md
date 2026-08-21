@@ -209,6 +209,22 @@ Implemented `src/evaluate_ssl_baseline.py` to establish a zero-shot raw audio ba
   - **Offline Backup Archive**: Added `*.zip` to `.gitignore` and generated a complete offline `.zip` backup archive (`Saggin_SER_core_backup.zip`, 556.85 MB, SHA256: `799aefa46f167cec7baecca9859feb3006333811af4a27c0bb86b6fab3127115`) stored in repository root and agent artifact directory.
   - **Syntax & Integrity Checks**: Successfully compiled all Python modules with zero syntax or import errors.
 
+## [2026-08-21] — `30fd7439` — Full Codebase Audit & Remediation of 23 Architectural Findings
+
+- **Critical Blockers Fixed (P0)**:
+  - **Recreated `src/feature_engineering.py`**: Restored all 20 acoustic & prosodic interaction transforms (68 features) with author attribution header, unblocking `train_boosted.py`, `optimize_thresholds.py`, and `review_models.py`.
+  - **Fixed Tier 2 Cascade Bytes Crash (`src/predict_audio.py`)**: Optimized audio decoding to process audio once via `load_audio_signal`, avoiding duplicate decode and eliminating `librosa.load` type errors on in-memory `bytes` payloads.
+- **Security & Concurrency Hardening (P1)**:
+  - **CORS Spec Compliance (`app.py`)**: Resolved Fetch spec violation with configurable `CORS_ORIGINS` and compliant credentials policy. Added max batch upload file count (50) validator.
+  - **Optuna Thread-Safety (`src/train_boosted.py`)**: Isolated `SimpleImputer` per cross-validation fold to prevent data races during parallel optimization (`n_jobs=8`). Added early stopping on final model fit.
+  - **Dependency Vulnerabilities**: Upgraded `python-multipart` to `0.0.12` (resolving ReDoS CVE) and added `onnxruntime` + `prometheus-fastapi-instrumentator` across prod and dev manifests.
+  - **Documentation Path Reconciliation (`.agents/AGENTS.md`)**: Fixed all 8 broken absolute file URI references from legacy path to `c:/Saggin-SER/`. Archived obsolete `LATENCY_EVALUATION_GUIDE.md`.
+- **Performance & Code Quality (P2 & P3)**:
+  - **$O(1)$ Feature Cache (`src/predict_latency_optimized.py`)**: Upgraded `FeatureCache` FIFO eviction to `collections.OrderedDict` and exposed thread-safe `clear()` method.
+  - **Stereo Averaging Axis Fix (`src/extract_ssl_embeddings.py`)**: Corrected channel axis calculation for 2D audio waveforms.
+  - **Test Suite Migration & Expansion (`tests/test_inference_robustness.py`)**: Migrated robustness stress tests into `tests/` directory under standard `pytest` fixtures. **All 40/40 unit & integration tests passing cleanly**.
+  - **Project Directory Reorganization**: Consolidated text reports and log files into `reports/`, pruned duplicate historical backups, and updated `README.md`, `WORKSPACE_GUIDE.md`, and `TEST_REPORT.md`.
+
 ---
 
 <!-- NEXT ENTRY GOES HERE -->
