@@ -248,7 +248,7 @@ Implemented `src/evaluate_ssl_baseline.py` to establish a zero-shot raw audio ba
   - Tier 1 direct pass-through serves **88.91%** of traffic with **91.44% true accuracy** in $<2\text{ ms}$.
   - Full automated pytest suite expanded to **51/51 passing tests (100% pass rate)**.
 
-## [2026-08-21] — `untrack-skills-rules` — Remove Agent Skills, Rules & Indexing Metadata from Git Tracking
+## [2026-08-21] — `7f4be1a7` — Remove Agent Skills, Rules & Indexing Metadata from Git Tracking
 
 - **Privacy & Work Protection Lockdown**:
   - Untracked and removed `.agents/AGENTS.md`, `.serena/project.yml`, and `.serena/.gitignore` from Git tracking.

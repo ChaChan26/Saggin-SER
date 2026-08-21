@@ -24,6 +24,7 @@ The following commit log certifies historical and continuous ownership of all co
 
 | Commit Hash | Author | Timestamp | Commit Message / Milestone |
 | :--- | :--- | :--- | :--- |
+| `7f4be1a7` | ChaChan26 `<minhharry2006@gmail.com>` | 2026-08-21 | `chore(governance): untrack agent skills, rules, and indexing metadata; harden .gitignore` |
 | `f7a6c0f8` | ChaChan26 `<minhharry2006@gmail.com>` | 2026-08-21 | `feat: probability calibration (temperature scaling), multi-criteria cascade routing, and cross-dataset benchmark suite` |
 | `595b868d` | ChaChan26 `<minhharry2006@gmail.com>` | 2026-08-21 | `docs(devlog): record full review remediation entry for commit 30fd7439` |
 | `30fd7439` | ChaChan26 `<minhharry2006@gmail.com>` | 2026-08-21 | `fix(review): remediate all 23 findings from full project audit` |
