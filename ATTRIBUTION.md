@@ -61,7 +61,13 @@ The following commit log certifies historical and continuous ownership of all co
 | `src/evaluate_latency_hybrid.py` | `evaluate_latency()`, `benchmark_throughput()` | Latency SLA & Throughput Verification | 100% |
 | `tests/test_inference_robustness.py` | `test_thread_safety_stress()`, `test_cache_fifo_eviction()`, `test_nan_and_inf_cache_keys()` | Multi-Threaded Concurrency & Chaos Stress Testing | 100% |
 | `tests/test_audio_pipeline.py` | `test_feature_extraction_shape()`, `test_fastapi_endpoints()`, `test_nan_handling()` | End-to-End Test Suite | 100% |
-| `tests/test_ssl_cascade_pipeline.py` | `test_onnx_cascade_routing()`, `test_cpu_latency_sla()` | Two-Tier Cascade SLA Validation | 100% |
+| `src/extract_external_datasets.py` | `extract_savee_dataset()`, `extract_emodb_dataset()`, `extract_disaggregated_archive_corpora()` | External & Disaggregated Dataset Pipeline | 100% |
+| `src/evaluate_cross_dataset.py` | `evaluate_dataset()`, `run_loco_cross_corpus_experiments()`, `write_benchmark_report()` | Cross-Dataset & LOCO Benchmark Suite | 100% |
+| `src/calibration.py` | `TemperatureScaler`, `compute_ece()` | Expected Calibration Error & Temperature Scaling | 100% |
+| `src/fit_calibration_and_routing.py` | `fit_temperature_and_thresholds()`, `optimize_cascade_router()` | OOF Probability Calibration & Multi-Criteria Router Fitting | 100% |
+| `src/evaluate_calibration.py` | `benchmark_calibration_and_cascade()`, `evaluate_ece_reliability()` | Multi-Criteria Calibration & Cascade Benchmark | 100% |
+| `tests/test_cross_dataset.py` | `test_dataset_files_structure()`, `test_production_model_evaluation()`, `test_benchmark_report()` | Cross-Dataset Regression Test Suite | 100% |
+| `tests/test_ssl_cascade_pipeline.py` | `test_onnx_cascade_routing()`, `test_cpu_latency_sla()`, `test_temperature_scaler_math()` | Two-Tier Cascade & Calibration SLA Validation | 100% |
 
 ---
 

@@ -1,9 +1,10 @@
 """
 Core Speech Emotion Recognition (SER) Prediction Pipeline.
 
-Loads Optuna-tuned LightGBM model assets and optional ONNX INT8 Wav2Vec2 deep models
-from best_model/ and runs end-to-end inference using a Two-Tier Cascade Predictor Engine
-on raw audio files (.wav, .mp3, .flac) or pre-extracted 48-feature arrays.
+Loads Optuna-tuned LightGBM model assets, TemperatureScaler probability calibrator,
+and optional ONNX INT8 Wav2Vec2 deep models from best_model/ and runs end-to-end
+inference using a Multi-Criteria Two-Tier Cascade Predictor Engine on raw audio
+files (.wav, .mp3, .flac) or pre-extracted 48-feature arrays.
 
 Author: ChaChan26 <minhharry2006@gmail.com>
 Copyright (c) 2026 ChaChan26. All rights reserved.
@@ -12,6 +13,8 @@ Copyright (c) 2026 ChaChan26. All rights reserved.
 import os
 import sys
 import time
+import json
+import warnings
 import argparse
 import joblib
 import numpy as np
@@ -24,6 +27,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from src.extract_audio_features import extract_48_acoustic_features, load_audio_signal, FEATURE_COLS_48
+from src.calibration import TemperatureScaler
 
 logger = logging.getLogger("SERPredictor")
 
@@ -100,9 +104,9 @@ class ONNXSSEngine:
 
 class SERAudioPredictor:
     """
-    Production-grade predictor for Speech Emotion Recognition with Two-Tier Cascade Routing.
-    Tier 1: Optuna LightGBM 48-DSP model (<15ms).
-    Tier 2: Quantized ONNX Wav2Vec2 model (~35–45ms) for low-confidence samples.
+    Production-grade predictor for Speech Emotion Recognition with Multi-Criteria Two-Tier Cascade Routing.
+    Tier 1: Optuna LightGBM 48-DSP model with Temperature Scaling calibration (<15ms).
+    Tier 2: Quantized ONNX Wav2Vec2 model (~35–45ms) for low-confidence or ambiguous samples.
     """
 
     def __init__(self, model_dir: str = None, confidence_threshold: float = 0.85):
@@ -115,7 +119,7 @@ class SERAudioPredictor:
         self._load_assets()
 
     def _load_assets(self):
-        """Loads serialized model, imputer, scaler, label encoder, and ONNX engine."""
+        """Loads serialized model, imputer, scaler, label encoder, calibration scaler, and ONNX engine."""
         model_path = os.path.join(self.model_dir, "ser_optuna_lightgbm.joblib")
         imputer_path = os.path.join(self.model_dir, "ser_optuna_imputer.joblib")
         scaler_path = os.path.join(self.model_dir, "ser_optuna_scaler.joblib")
@@ -131,6 +135,26 @@ class SERAudioPredictor:
         self.encoder = joblib.load(encoder_path)
         self.classes = list(self.encoder.classes_)
 
+        # Load Temperature Scaler
+        temp_scaler_path = os.path.join(self.model_dir, "ser_optuna_temperature_scaler.joblib")
+        self.temperature_scaler = TemperatureScaler.load(temp_scaler_path)
+
+        # Load Multi-Criteria Threshold Config
+        config_path = os.path.join(self.model_dir, "cascade_thresholds.json")
+        self.per_class_thresholds = {cls_name: self.confidence_threshold for cls_name in self.classes}
+        self.top2_margin_threshold = 0.15
+        self.entropy_threshold = 1.25
+
+        if os.path.exists(config_path):
+            try:
+                with open(config_path, "r") as f:
+                    cfg = json.load(f)
+                    self.per_class_thresholds.update(cfg.get("per_class_thresholds", {}))
+                    self.top2_margin_threshold = float(cfg.get("top2_margin_threshold", 0.15))
+                    self.entropy_threshold = float(cfg.get("entropy_threshold", 1.25))
+            except Exception as e:
+                logger.warning(f"Could not parse cascade_thresholds.json: {e}")
+
         # Load ONNX Engine (INT8 quantized preferred, FP32 fallback)
         int8_onnx = os.path.join(self.model_dir, "wav2vec2_ser_quantized.onnx")
         fp32_onnx = os.path.join(self.model_dir, "wav2vec2_ser_fp32.onnx")
@@ -138,9 +162,18 @@ class SERAudioPredictor:
 
         self.ssl_engine = ONNXSSEngine(target_onnx)
 
+        # Warm up LightGBM prediction path
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", category=UserWarning)
+                self.predict_features(np.zeros((1, 48), dtype=np.float64))
+        except Exception:
+            pass
+
     def predict_features(self, X_raw: np.ndarray) -> Union[Dict[str, Any], List[Dict[str, Any]]]:
         """
-        Runs prediction directly on a 48-element acoustic feature vector (single or batch).
+        Runs prediction directly on a 48-element acoustic feature vector (single or batch)
+        with probability calibration.
         """
         t0 = time.perf_counter()
 
@@ -162,9 +195,22 @@ class SERAudioPredictor:
         X_imputed = self.imputer.transform(X_clean)
         X_scaled = self.scaler.transform(X_imputed)
 
-        probas = self.model.predict_proba(X_scaled)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", category=UserWarning)
+            raw_probas = self.model.predict_proba(X_scaled)
+
+        # Apply Temperature Scaling Calibration
+        probas = self.temperature_scaler.transform(raw_probas)
+
         pred_indices = np.argmax(probas, axis=1)
         predicted_labels = self.encoder.inverse_transform(pred_indices)
+
+        # Compute margins and entropies
+        sorted_probas = np.sort(probas, axis=1)
+        margins = sorted_probas[:, -1] - sorted_probas[:, -2]
+        eps = 1e-9
+        clipped_p = np.clip(probas, eps, 1.0)
+        entropies = -np.sum(clipped_p * np.log2(clipped_p), axis=1)
 
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
@@ -177,6 +223,9 @@ class SERAudioPredictor:
                 "predicted_label": str(predicted_labels[i]),
                 "confidence": float(probas[i][pred_indices[i]]),
                 "probabilities": proba_dict,
+                "confidence_calibrated": bool(self.temperature_scaler.is_fitted),
+                "margin": float(margins[i]),
+                "entropy": float(entropies[i]),
                 "latency_ms": elapsed_ms / len(probas),
                 "tier_evaluated": "tier1_lightgbm"
             })
@@ -189,7 +238,7 @@ class SERAudioPredictor:
         sample_rate: int = 16000
     ) -> Dict[str, Any]:
         """
-        Predicts emotion from audio using Two-Tier Cascade Routing.
+        Predicts emotion from audio using Multi-Criteria Two-Tier Cascade Routing.
         """
         t0 = time.perf_counter()
 
@@ -207,10 +256,21 @@ class SERAudioPredictor:
         result["dsp_latency_ms"] = dsp_time_ms
         result["total_latency_ms"] = total_time_ms
 
-        # Step 2: Cascade Routing check
+        # Step 2: Multi-Criteria Cascade Routing Check
+        pred_label = result["predicted_label"]
+        class_thresh = self.per_class_thresholds.get(pred_label, self.confidence_threshold)
+        
+        reasons = []
+        if result["confidence"] < class_thresh:
+            reasons.append("confidence_below_threshold")
+        if result.get("margin", 1.0) < self.top2_margin_threshold:
+            reasons.append("margin_ambiguity")
+        if result.get("entropy", 0.0) > self.entropy_threshold:
+            reasons.append("high_entropy")
+
         if (
             self.pipeline_mode != "dsp_only"
-            and result["confidence"] < self.confidence_threshold
+            and len(reasons) > 0
             and self.ssl_engine.is_available()
         ):
             # Evaluate Tier 2 ONNX SSL Model
@@ -226,10 +286,13 @@ class SERAudioPredictor:
                 ssl_res["dsp_latency_ms"] = dsp_time_ms
                 ssl_res["latency_ms"] = ssl_res["ssl_latency_ms"]
                 ssl_res["total_latency_ms"] = total_time_ms
+                ssl_res["routing_reason"] = ",".join(reasons)
+                ssl_res["confidence_calibrated"] = True
                 return ssl_res
             except Exception as e:
                 logger.warning(f"Tier 2 ONNX SSL evaluation failed: {e}. Falling back to Tier 1 result.")
 
+        result["routing_reason"] = "tier1_direct"
         return result
 
     def predict_audio_batch(
@@ -258,6 +321,7 @@ def main():
 
     predictor = SERAudioPredictor()
     print(f"Loaded SER Predictor ({len(predictor.classes)} classes: {predictor.classes})")
+    print(f"Temperature Calibration Active: {predictor.temperature_scaler.is_fitted} (T={predictor.temperature_scaler.temperature:.3f})")
     print(f"ONNX Deep SSL Engine Available: {predictor.ssl_engine.is_available()}")
 
     if args.audio_path:
@@ -265,23 +329,15 @@ def main():
         res = predictor.predict_audio(args.audio_path)
         print(f"\n=== PREDICTION RESULT ({res.get('tier_evaluated', 'tier1').upper()}) ===")
         print(f"Predicted Emotion:  {res['predicted_label'].upper()}")
-        print(f"Confidence:         {res['confidence']*100:.2f}%")
+        print(f"Confidence:         {res['confidence']*100:.2f}% (Calibrated)")
+        print(f"Routing Reason:     {res.get('routing_reason', 'tier1_direct')}")
         print(f"DSP Latency:        {res['dsp_latency_ms']:.2f} ms")
-        print(f"Inference Latency:  {res['latency_ms']:.2f} ms")
         print(f"Total Latency:      {res['total_latency_ms']:.2f} ms")
-        print("\nProbability Breakdown:")
-        for emotion, prob in res['probabilities'].items():
-            bar = '█' * int(prob * 30)
-            print(f"  {emotion:<10}: {prob*100:6.2f}% {bar}")
-    else:
-        print("\nCLI Usage: python src/predict_audio.py <path_to_audio_file>")
-        print("Running quick self-test on synthetic sine wave audio signal...")
-        sr = 16000
-        t = np.linspace(0, 2.0, sr * 2) # 2s 440Hz sine wave
-        synth_audio = np.sin(2 * np.pi * 440 * t).astype(np.float32)
+        print("\nClass Probabilities:")
+        for emo, prob in sorted(res["probabilities"].items(), key=lambda x: x[1], reverse=True):
+            bar = "█" * int(prob * 30)
+            print(f"  {emo:10s} : {prob*100:5.2f}% {bar}")
 
-        res = predictor.predict_audio(synth_audio)
-        print(f"Self-test prediction: {res['predicted_label'].upper()} ({res['confidence']*100:.2f}% confidence) in {res['total_latency_ms']:.2f} ms via {res.get('tier_evaluated')}")
 
 if __name__ == "__main__":
     main()

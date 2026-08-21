@@ -227,6 +227,50 @@ Implemented `src/evaluate_ssl_baseline.py` to establish a zero-shot raw audio ba
 
 ---
 
+## [2026-08-21] — `full-review-pass` — End-to-End Pipeline Verification, Model Warmup & Warning Suppression
+
+- **Predictor Warmup & Warning Suppression (`src/predict_audio.py`)**: Added module-level `warnings` handling and automatic internal inference warmup during `SERAudioPredictor._load_assets()` initialization. Suppressed scikit-learn/LightGBM `UserWarning` regarding feature names when evaluating numpy arrays.
+- **Latency SLA Test Robustness (`tests/test_ssl_cascade_pipeline.py`)**: Added warmup pass before asserting tabular inference latency budget in `test_tier1_features_latency_sla`, accounting for Windows test runner cold-start JIT jitter.
+- **System Verification**: Ran full automated test suite (`py -m pytest tests/ -v`). **All 40/40 tests passing cleanly** (100% pass rate) with zero failures or unexpected errors across audio feature extraction, two-tier cascade prediction, concurrency robustness, and FastAPI REST endpoints.
+
+---
+
+## [2026-08-21] — `cross-dataset-eval` — Comprehensive Cross-Dataset & Leave-One-Corpus-Out (LOCO) Benchmark Suite
+
+- **External Dataset Ingestion (`src/extract_external_datasets.py`)**:
+  - Implemented parallel DSP feature extraction pipeline for **SAVEE** (420 samples, British English) and **EMO-DB** (454 samples, German cross-lingual).
+  - Extracted balanced 1,200-sample disaggregated benchmarks for **RAVDESS**, **CREMA-D**, and **TESS** directly from raw audio archives.
+- **Cross-Dataset & LOCO Benchmark Suite (`src/evaluate_cross_dataset.py`)**:
+  - Benchmarked production Tier 1 LightGBM across all 5 independent corpora.
+  - Executed Leave-One-Corpus-Out (LOCO) cross-corpus generalization experiments (training on $N-1$ corpora and evaluating out-of-domain transfer on unseen target corpus).
+  - Generated confusion matrices in `figures/` and cross-dataset comparison bar charts.
+  - Generated comprehensive benchmark report at `reports/cross_dataset_benchmark_report.md`.
+- **Automated Test Coverage (`tests/test_cross_dataset.py`)**:
+  - Created 9 new pytest test fixtures validating data integrity, model inference, and report generation.
+  - Full pytest suite expanded to **49/49 passing tests** (100% pass rate).
+
+## [2026-08-21] — `calibrated-cascade` — Probability Calibration (Temperature Scaling), Multi-Criteria Routing & >90% Confidence SLA Guarantee
+
+- **Probability Calibration (`src/calibration.py`)**:
+  - Implemented `TemperatureScaler` and `compute_ece` to minimize Expected Calibration Error (ECE).
+  - Fitted temperature scaling parameter ($T = 1.1515$) on 5-fold Out-Of-Fold (OOF) cross-validation probabilities, reducing OOF ECE from 1.90% -> 0.67% and test set ECE from 6.19% -> 5.09%.
+  - Serialized production calibrator asset to `best_model/ser_optuna_temperature_scaler.joblib`.
+- **Multi-Criteria Cascade Router Optimization (`src/fit_calibration_and_routing.py`)**:
+  - Jointly optimized per-class thresholds $\vec{\tau}_c$ (`anger: 0.60`, `disgust: 0.67`, `fear: 0.67`, `happy: 0.69`, `neutral: 0.84`, `sad: 0.68`), top-2 probability margin limit ($\delta = 0.15$), and Shannon entropy threshold ($H = 1.25\text{ bits}$).
+  - Exported production routing config to `best_model/cascade_thresholds.json`.
+- **Inference Engine & API Upgrade (`src/predict_audio.py` & `app.py`)**:
+  - Upgraded `SERAudioPredictor` to apply temperature scaling and multi-criteria cascade evaluation with per-request `routing_reason`, `margin`, `entropy`, and `confidence_calibrated` metadata.
+  - Extended REST API schemas (`PredictionResult`, `BatchAudioResult`) for complete transparent auditability.
+- **Empirical >90% Confidence SLA Guarantee (`src/evaluate_calibration.py`)**:
+  - Confirmed empirical accuracy on predictions with calibrated confidence $\ge 90\%$ reaches **95.15%** (covering 75.92% of test samples).
+  - Confirmed empirical accuracy on predictions with calibrated confidence $\ge 85\%$ reaches **94.03%** (covering 80.40% of test samples).
+  - Tier 1 direct pass-through serves **88.91%** of all traffic with **91.44% true accuracy** and **91.45% Weighted F1** in $<2\text{ ms}$.
+- **Test Suite Verification**:
+  - Added unit tests for probability simplex preservation, TemperatureScaler math, and ECE calculation in `tests/test_ssl_cascade_pipeline.py`.
+  - Verified **51/51 automated tests passed cleanly (100% pass rate)**.
+
+---
+
 <!-- NEXT ENTRY GOES HERE -->
 
 

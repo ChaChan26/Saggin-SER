@@ -92,6 +92,11 @@ def extract_48_acoustic_features(
     except Exception:
         pass
 
+    # Cap long audio to maximum 30 seconds to bound DSP execution latency
+    max_samples = int(sr * 30.0)
+    if len(y) > max_samples:
+        y = y[:max_samples]
+
     # Peak level scaling (calibrated to match all_emotions.csv RMS mean ~0.023)
     peak = np.max(np.abs(y))
     if peak > 1e-7:

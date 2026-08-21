@@ -1,0 +1,23 @@
+{
+  "confidence_threshold_default": 0.85,
+  "per_class_thresholds": {
+    "anger": 0.6,
+    "disgust": 0.67,
+    "fear": 0.67,
+    "happy": 0.69,
+    "neutral": 0.84,
+    "sad": 0.68
+  },
+  "top2_margin_threshold": 0.15,
+  "entropy_threshold": 1.25,
+  "temperature": 1.1514924298974503,
+  "is_calibrated": true,
+  "classes": [
+    "anger",
+    "disgust",
+    "fear",
+    "happy",
+    "neutral",
+    "sad"
+  ]
+}

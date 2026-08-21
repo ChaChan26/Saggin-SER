@@ -23,5 +23,7 @@ This repository, **Saggin-SER** (Speech Emotion Recognition Pipeline & Productio
 | **Latency-Optimized Inference & Caching** | ChaChan26 `<minhharry2006@gmail.com>` | Active / Maintained |
 | **FastAPI REST API & Gradio Web UI** | ChaChan26 `<minhharry2006@gmail.com>` | Active / Maintained |
 | **Comprehensive Test Suite & CI Harness** | ChaChan26 `<minhharry2006@gmail.com>` | Active / Maintained |
+| **Cross-Dataset Benchmarking & LOCO Evaluation** | ChaChan26 `<minhharry2006@gmail.com>` | Active / Maintained |
+| **Probability Calibration & Multi-Criteria Routing** | ChaChan26 `<minhharry2006@gmail.com>` | Active / Maintained |
 
 All contributions, source modifications, and architectural decisions are logged chronologically in [DEVLOG.md](DEVLOG.md) and formally certified in [ATTRIBUTION.md](ATTRIBUTION.md).

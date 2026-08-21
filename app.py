@@ -101,6 +101,10 @@ class PredictionResult(BaseModel):
     dsp_latency_ms: Optional[float] = None
     total_latency_ms: Optional[float] = None
     tier_evaluated: Optional[str] = None
+    confidence_calibrated: Optional[bool] = None
+    routing_reason: Optional[str] = None
+    margin: Optional[float] = None
+    entropy: Optional[float] = None
 
 class BatchAudioResult(BaseModel):
     """Structured emotion prediction response for a single file in batch processing."""
@@ -112,6 +116,10 @@ class BatchAudioResult(BaseModel):
     dsp_latency_ms: Optional[float] = None
     total_latency_ms: Optional[float] = None
     tier_evaluated: Optional[str] = None
+    confidence_calibrated: Optional[bool] = None
+    routing_reason: Optional[str] = None
+    margin: Optional[float] = None
+    entropy: Optional[float] = None
 
 
 class HealthResponse(BaseModel):
