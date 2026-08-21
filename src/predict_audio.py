@@ -23,7 +23,7 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from src.extract_audio_features import extract_48_acoustic_features, FEATURE_COLS_48
+from src.extract_audio_features import extract_48_acoustic_features, load_audio_signal, FEATURE_COLS_48
 
 logger = logging.getLogger("SERPredictor")
 
@@ -194,7 +194,8 @@ class SERAudioPredictor:
         t0 = time.perf_counter()
 
         # Step 1: Tier 1 Feature Extraction & LightGBM Inference
-        features = extract_48_acoustic_features(audio_input, sample_rate=sample_rate)
+        wav_mono, sr_mono = load_audio_signal(audio_input, target_sr=sample_rate)
+        features = extract_48_acoustic_features(wav_mono, sample_rate=sr_mono)
         dsp_time_ms = (time.perf_counter() - t0) * 1000.0
 
         result = self.predict_features(features)
@@ -214,15 +215,12 @@ class SERAudioPredictor:
         ):
             # Evaluate Tier 2 ONNX SSL Model
             try:
-                import librosa
-                if isinstance(audio_input, (str, bytes)):
-                    wav, sr = librosa.load(audio_input, sr=16000, mono=True)
-                else:
-                    wav = np.asarray(audio_input, dtype=np.float32)
-                    if sample_rate != 16000:
-                        wav = librosa.resample(wav, orig_sr=sample_rate, target_sr=16000)
+                wav_ssl = wav_mono
+                if sr_mono != 16000:
+                    import librosa
+                    wav_ssl = librosa.resample(wav_mono, orig_sr=sr_mono, target_sr=16000)
 
-                ssl_res = self.ssl_engine.predict_waveform(wav, sampling_rate=16000)
+                ssl_res = self.ssl_engine.predict_waveform(wav_ssl, sampling_rate=16000)
                 total_time_ms = (time.perf_counter() - t0) * 1000.0
 
                 ssl_res["dsp_latency_ms"] = dsp_time_ms

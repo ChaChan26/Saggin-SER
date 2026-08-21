@@ -17,7 +17,7 @@ import shutil
 import joblib
 import numpy as np
 import pandas as pd
-from typing import List, Tuple
+from typing import List, Tuple, Optional
 
 from sklearn.model_selection import StratifiedKFold
 from sklearn.preprocessing import StandardScaler, LabelEncoder
@@ -87,7 +87,7 @@ def cleanup_orphan_assets(best_model_dir: str):
                 logger.warning(f"Failed to remove orphan asset {fpath}: {e}")
 
 
-def collect_raw_audio_files(max_per_class: int = 30) -> List[Tuple[str, str]]:
+def collect_raw_audio_files(max_per_class: Optional[int] = None) -> List[Tuple[str, str]]:
     """Collect un-augmented raw .wav audio file paths and their emotion labels."""
     samples = []
     
@@ -98,7 +98,7 @@ def collect_raw_audio_files(max_per_class: int = 30) -> List[Tuple[str, str]]:
             continue
         
         all_files = [f for f in os.listdir(folder) if f.endswith(".wav") and "_aug" not in f]
-        selected = all_files[:max_per_class]
+        selected = all_files[:max_per_class] if max_per_class is not None else all_files
             
         for f in selected:
             samples.append((os.path.join(folder, f), emotion))
@@ -214,12 +214,12 @@ def train_balanced_lightgbm(df: pd.DataFrame):
     backup_production_assets(BEST_MODEL_DIR)
     cleanup_orphan_assets(BEST_MODEL_DIR)
 
-    joblib.dump(final_model, os.path.join(BEST_MODEL_DIR, "ser_optuna_lightgbm.joblib"))
-    joblib.dump(final_scaler, os.path.join(BEST_MODEL_DIR, "ser_optuna_scaler.joblib"))
-    joblib.dump(final_imputer, os.path.join(BEST_MODEL_DIR, "ser_optuna_imputer.joblib"))
-    joblib.dump(label_encoder, os.path.join(BEST_MODEL_DIR, "ser_optuna_encoder.joblib"))
+    joblib.dump(final_model, os.path.join(BEST_MODEL_DIR, "ser_reextracted_lightgbm.joblib"))
+    joblib.dump(final_scaler, os.path.join(BEST_MODEL_DIR, "ser_reextracted_scaler.joblib"))
+    joblib.dump(final_imputer, os.path.join(BEST_MODEL_DIR, "ser_reextracted_imputer.joblib"))
+    joblib.dump(label_encoder, os.path.join(BEST_MODEL_DIR, "ser_reextracted_encoder.joblib"))
     
-    logger.info(f"Saved retrained model and preprocessing assets to {BEST_MODEL_DIR}")
+    logger.info(f"Saved retrained experimental model and assets to {BEST_MODEL_DIR}")
 
 
 if __name__ == "__main__":
@@ -227,6 +227,6 @@ if __name__ == "__main__":
         logger.info(f"Loading pre-extracted CSV from {OUTPUT_CSV}...")
         df = pd.read_csv(OUTPUT_CSV)
     else:
-        samples = collect_raw_audio_files(max_per_class=30)
+        samples = collect_raw_audio_files(max_per_class=None)
         df = extract_dataset_features(samples)
     train_balanced_lightgbm(df)

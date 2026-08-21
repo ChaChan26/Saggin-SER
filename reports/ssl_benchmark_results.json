@@ -1,0 +1,107 @@
+{
+  "timestamp": "2026-08-02T08:33:27.532503",
+  "sample_count": 90,
+  "samples_per_class": 15,
+  "emotions": [
+    "anger",
+    "disgust",
+    "fear",
+    "happy",
+    "neutral",
+    "sad"
+  ],
+  "wav2vec2_model": "superb/wav2vec2-base-superb-er",
+  "wav2vec2_metrics": {
+    "accuracy": 0.16666666666666666,
+    "weighted_f1": 0.11662536411460371,
+    "macro_f1": 0.11662536411460371,
+    "per_class": {
+      "anger": {
+        "precision": 0.125,
+        "recall": 0.3333333333333333,
+        "f1_score": 0.18181818181818182,
+        "support": 15
+      },
+      "disgust": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 15
+      },
+      "fear": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 15
+      },
+      "happy": {
+        "precision": 0.15789473684210525,
+        "recall": 0.2,
+        "f1_score": 0.17647058823529413,
+        "support": 15
+      },
+      "neutral": {
+        "precision": 0.2692307692307692,
+        "recall": 0.4666666666666667,
+        "f1_score": 0.34146341463414637,
+        "support": 15
+      },
+      "sad": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 15
+      }
+    }
+  },
+  "wav2vec2_avg_latency_ms": 550.3831333325555,
+  "lightgbm_metrics": {
+    "accuracy": 0.14444444444444443,
+    "weighted_f1": 0.07057224076133976,
+    "macro_f1": 0.07057224076133976,
+    "per_class": {
+      "anger": {
+        "precision": 0.1388888888888889,
+        "recall": 0.6666666666666666,
+        "f1_score": 0.22988505747126436,
+        "support": 15
+      },
+      "disgust": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 15
+      },
+      "fear": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 15
+      },
+      "happy": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 15
+      },
+      "neutral": {
+        "precision": 0.1875,
+        "recall": 0.2,
+        "f1_score": 0.1935483870967742,
+        "support": 15
+      },
+      "sad": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1_score": 0.0,
+        "support": 15
+      }
+    }
+  },
+  "lightgbm_avg_latency_ms": 269.57938778084804,
+  "key_observations": [
+    "superb/wav2vec2-base-superb-er is pre-trained on IEMOCAP (4 classes: neutral, happy, anger, sad), producing zero recall for disgust and fear.",
+    "LightGBM pipeline relies on static acoustic feature extraction which is sensitive to raw waveform sample rate and recording volume.",
+    "Wav2Vec2 provides higher semantic representation for spoken audio but requires ~20-50x more compute latency on CPU."
+  ]
+}

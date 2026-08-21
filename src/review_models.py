@@ -244,9 +244,13 @@ def main():
             # Import feature engineering helper dynamically to avoid global dependency issues
             import sys
             sys.path.append(os.path.dirname(os.path.abspath(__file__)))
-            from feature_engineering import engineer_features
-            X_test_80_fe = engineer_features(X_test_80_imputed)
-            X_test_80_scaled = optuna_scaler.transform(X_test_80_fe)
+            try:
+                from feature_engineering import engineer_features
+                X_test_80_fe = engineer_features(X_test_80_imputed)
+                X_test_80_scaled = optuna_scaler.transform(X_test_80_fe)
+            except Exception as e:
+                print(f"Warning: Feature engineering failed ({e}), evaluating on raw 48 features.")
+                X_test_80_scaled = optuna_scaler.transform(X_test_80_imputed)
         else:
             X_test_80_scaled = optuna_scaler.transform(X_test_80_imputed)
         
@@ -427,7 +431,9 @@ def main():
     # -------------------------------------------------------------
     # SAVE TEXT REPORT TO FILE
     # -------------------------------------------------------------
-    report_file_path = os.path.join(project_root, "models_review_report.txt")
+    reports_dir = os.path.join(project_root, "reports")
+    os.makedirs(reports_dir, exist_ok=True)
+    report_file_path = os.path.join(reports_dir, "models_review_report.txt")
     with open(report_file_path, "w") as f:
         f.write("=" * 80 + "\n")
         f.write("      SPEECH EMOTION RECOGNITION - SYSTEMATIC MODEL PERFORMANCE REVIEW\n")

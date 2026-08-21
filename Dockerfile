@@ -23,9 +23,10 @@ WORKDIR /app
 COPY requirements-prod.txt .
 RUN pip install --no-cache-dir -r requirements-prod.txt
 
-# Copy application code and model assets
+# Copy application code, model assets, and sample audio
 COPY src/ src/
 COPY best_model/ best_model/
+COPY sample_audio/ sample_audio/
 COPY app.py .
 
 # Set permissions for non-root user
@@ -40,5 +41,5 @@ EXPOSE 7860
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
     CMD curl -f http://localhost:7860/api/health || exit 1
 
-# Start production application using Gunicorn process manager with 4 Uvicorn workers
-CMD ["gunicorn", "app:app", "-w", "4", "-k", "uvicorn.workers.UvicornWorker", "--bind", "0.0.0.0:7860", "--timeout", "120"]
+# Start production application using Gunicorn process manager with configurable Uvicorn workers (default 2)
+CMD ["sh", "-c", "gunicorn app:app -w ${WORKERS:-2} -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:7860 --timeout 120"]

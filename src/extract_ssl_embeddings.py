@@ -75,7 +75,8 @@ class SSLEmbeddingExtractor:
             
         # Ensure single dimension (mono)
         if len(waveform.shape) > 1:
-            waveform = np.mean(waveform, axis=0)
+            ch_axis = 0 if waveform.shape[0] <= waveform.shape[1] else -1
+            waveform = np.mean(waveform, axis=ch_axis)
 
         # 2. Process and extract representations
         inputs = self.processor(waveform, sampling_rate=16000, return_tensors="pt", padding=True)

@@ -8,7 +8,8 @@ librosa==0.10.1
 soundfile==0.12.1
 fastapi==0.109.0
 uvicorn[standard]==0.27.0
-python-multipart==0.0.6
+python-multipart==0.0.12
 prometheus-fastapi-instrumentator==6.1.0
 gunicorn==21.2.0
 gradio==4.16.0
+onnxruntime==1.17.0

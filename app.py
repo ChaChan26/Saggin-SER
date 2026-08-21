@@ -164,10 +164,12 @@ app = FastAPI(
 )
 
 # CORS middleware
+cors_origins_env = os.environ.get("CORS_ORIGINS", "*")
+cors_origins = [o.strip() for o in cors_origins_env.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=cors_origins,
+    allow_credentials=cors_origins != ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -316,6 +318,9 @@ async def predict_audio_batch(files: List[UploadFile] = File(..., description="L
     if not files or len(files) == 0:
         raise HTTPException(status_code=400, detail="No audio files provided in batch upload.")
 
+    if len(files) > 50:
+        raise HTTPException(status_code=413, detail=f"Batch size too large ({len(files)} files). Maximum allowed is 50 files per request.")
+
     filenames = []
     contents = []
 
@@ -418,9 +423,10 @@ def _build_gradio_app():
         try:
             if isinstance(audio_input, tuple):
                 sr, audio_data = audio_input
-                audio_data = audio_data.astype(np.float32)
-                if audio_data.dtype == np.int16 or np.max(np.abs(audio_data)) > 1.0:
-                    audio_data = audio_data / max(np.max(np.abs(audio_data)), 1)
+                if audio_data.dtype == np.int16:
+                    audio_data = audio_data.astype(np.float32) / 32768.0
+                else:
+                    audio_data = audio_data.astype(np.float32)
                 result = PREDICTOR.predict_audio(audio_data, sample_rate=sr)
             elif isinstance(audio_input, str):
                 result = PREDICTOR.predict_audio(audio_input)
@@ -573,11 +579,6 @@ def _build_gradio_app():
                     inputs=[audio_input],
                     outputs=[label_output, latency_output],
                 )
-                audio_input.change(
-                    fn=predict_from_audio,
-                    inputs=[audio_input],
-                    outputs=[label_output, latency_output],
-                )
 
             with gr.Tab("📁 Batch Audio Evaluation"):
                 with gr.Row():
@@ -650,6 +651,6 @@ if __name__ == "__main__":
         "app:app",
         host="0.0.0.0",
         port=7860,
-        reload=True,
+        reload=os.environ.get("DEV_MODE", "0") == "1",
         log_level="info",
     )

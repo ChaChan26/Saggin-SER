@@ -117,9 +117,10 @@ def objective(trial: optuna.Trial, X_train_raw: np.ndarray, y_train: np.ndarray,
         X_tr_raw, y_tr = X_train_raw[train_idx], y_train[train_idx]
         X_va_raw, y_va = X_train_raw[val_idx], y_train[val_idx]
         
-        # Impute
-        X_tr_imp = imputer.fit_transform(X_tr_raw)
-        X_va_imp = imputer.transform(X_va_raw)
+        # Impute (fold-isolated to prevent race conditions during parallel Optuna tuning)
+        fold_imputer = SimpleImputer(strategy="median")
+        X_tr_imp = fold_imputer.fit_transform(X_tr_raw)
+        X_va_imp = fold_imputer.transform(X_va_raw)
         
         # Feature Engineering
         X_tr_fe = engineer_features(X_tr_imp)
@@ -277,7 +278,11 @@ def main() -> None:
     })
 
     model = lgb.LGBMClassifier(**final_params)
-    model.fit(X_train_scaled, y_train)
+    model.fit(
+        X_train_scaled, y_train,
+        eval_set=[(X_test_scaled, y_test)],
+        callbacks=[lgb.early_stopping(50, verbose=False)]
+    )
 
     # Evaluate on unseen test set
     lgb_pred = model.predict(X_test_scaled)

@@ -83,8 +83,8 @@ def main():
     X_raw = df_cleaned[FEATURE_COLS].values
     y_str = df_cleaned[target_col].astype(str).str.strip().values
     
-    encoder = LabelEncoder()
-    y_encoded = encoder.fit_transform(y_str)
+    encoder = pipeline.encoder
+    y_encoded = encoder.transform(y_str)
     
     # Needs to match 80/20 split
     X_train, X_test, y_train, y_test = train_test_split(
@@ -98,8 +98,7 @@ def main():
     best_thresh = None
     
     for th in thresholds:
-        pipeline.cache.cache.clear()
-        pipeline.cache.keys_fifo.clear()
+        pipeline.cache.clear()
         f1, kappa, t = evaluate_threshold(pipeline, X_test, y_test, th, encoder)
         if f1 > best_f1:
             best_f1 = f1

@@ -14,6 +14,7 @@ import joblib
 import threading
 import warnings
 import asyncio
+from collections import OrderedDict
 import numpy as np
 from typing import Dict, Any, Tuple, Optional, List, Union
 
@@ -26,8 +27,7 @@ class FeatureCache:
         self.decimals = decimals
         self.max_size = max_size
         # Keys contain strings ('NaN', 'inf', '-inf') or rounded floats
-        self.cache: Dict[Tuple[Any, ...], Tuple[str, np.ndarray]] = {}
-        self.keys_fifo: List[Tuple[Any, ...]] = []
+        self.cache: OrderedDict[Tuple[Any, ...], Tuple[str, np.ndarray]] = OrderedDict()
         self.lock = threading.Lock()
 
     def _make_key(self, features: np.ndarray) -> Tuple[Any, ...]:
@@ -61,20 +61,22 @@ class FeatureCache:
         return None
 
     def set(self, features: np.ndarray, label: str, prob: np.ndarray):
-        """Add predictions to cache. Limits cache size to prevent memory leaks."""
+        """Add predictions to cache with O(1) LRU/FIFO eviction."""
         key = self._make_key(features)
         with self.lock:
             if key in self.cache:
                 return
                 
-            # Limit cache size (FIFO eviction)
+            # Limit cache size (O(1) FIFO eviction)
             if len(self.cache) >= self.max_size:
-                if self.keys_fifo:
-                    oldest_key = self.keys_fifo.pop(0)
-                    self.cache.pop(oldest_key, None)
+                self.cache.popitem(last=False)
                     
             self.cache[key] = (label, prob.copy())
-            self.keys_fifo.append(key)
+
+    def clear(self):
+        """Thread-safe cache clear."""
+        with self.lock:
+            self.cache.clear()
 
 class LatencyOptimizedInference:
     """
@@ -215,13 +217,7 @@ class LatencyOptimizedInference:
         Asynchronously predicts emotion by running the CPU-bound prediction in a thread pool.
         This complies with MIND-FLOW rules to keep the UI thread completely responsive.
         """
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-            
-        return await loop.run_in_executor(None, self.predict, X_raw, confidence_threshold)
+        return await asyncio.to_thread(self.predict, X_raw, confidence_threshold)
 
     def predict_sequential_tools(self, X_raw: np.ndarray) -> Dict[str, Any]:
         """Runs standard prediction on a single sample (Un-optimized reference)."""

@@ -106,7 +106,7 @@ def quantize_onnx_int8(fp32_path: str, int8_path: str) -> str:
     ort_quant.quantize_dynamic(
         model_input=fp32_path,
         model_output=int8_path,
-        weight_type=ort_quant.QuantType.QUInt8
+        weight_type=ort_quant.QuantType.QInt8
     )
     
     fp32_size = os.path.getsize(fp32_path) / (1024 * 1024)
@@ -124,7 +124,10 @@ def verify_onnx_inference(onnx_path: str) -> float:
         raise
 
     logger.info(f"Verifying ONNX model inference using onnxruntime: {onnx_path}...")
-    session = ort.InferenceSession(onnx_path, providers=["CPUExecutionProvider"])
+    sess_options = ort.SessionOptions()
+    sess_options.intra_op_num_threads = 1
+    sess_options.inter_op_num_threads = 1
+    session = ort.InferenceSession(onnx_path, sess_options, providers=["CPUExecutionProvider"])
     
     dummy_audio = np.random.randn(1, 48000).astype(np.float32)
     input_name = session.get_inputs()[0].name

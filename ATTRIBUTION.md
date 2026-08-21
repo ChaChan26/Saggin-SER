@@ -54,11 +54,12 @@ The following commit log certifies historical and continuous ownership of all co
 | `src/train_boosted.py` | `objective()`, `train_optuna()`, `run_bayesian_optimization()` | Optuna Bayesian Hyperparameter Optimization | 100% |
 | `src/export_onnx.py` | `export_to_onnx()`, `quantize_onnx_model()`, `benchmark_onnx()` | PyTorch to ONNX Graph & INT8 Dynamic Quantization | 100% |
 | `src/train_ssl_finetune.py` | `Wav2Vec2ForSERDataset`, `train_ssl_model()`, `evaluate_ssl()` | Wav2Vec2 Stem-Aware Fine-Tuning | 100% |
+| `src/feature_engineering.py` | `engineer_features()`, `FEATURE_COLS_48` | Acoustic & Prosodic Domain Feature Transforms (68 features) | 100% |
 | `src/predict_latency_optimized.py` | `FeatureCache`, `LatencyOptimizedInference`, `predict_single()` | $O(1)$ Thread-Safe Sub-Millisecond Cache | 100% |
 | `src/optimize_thresholds.py` | `ThresholdOptimizer`, `optimize_multiclass_thresholds()`, `Nelder-Mead` | Per-Class Decision Boundary Optimization | 100% |
 | `src/review_models.py` | `evaluate_all_checkpoints()`, `benchmark_architectures()` | Cross-Model Evaluation & Metric Verification | 100% |
 | `src/evaluate_latency_hybrid.py` | `evaluate_latency()`, `benchmark_throughput()` | Latency SLA & Throughput Verification | 100% |
-| `src/test_inference_robustness.py` | `test_concurrency()`, `test_corrupted_inputs()`, `test_memory_leak()` | Multi-Threaded Concurrency & Chaos Stress Testing | 100% |
+| `tests/test_inference_robustness.py` | `test_thread_safety_stress()`, `test_cache_fifo_eviction()`, `test_nan_and_inf_cache_keys()` | Multi-Threaded Concurrency & Chaos Stress Testing | 100% |
 | `tests/test_audio_pipeline.py` | `test_feature_extraction_shape()`, `test_fastapi_endpoints()`, `test_nan_handling()` | End-to-End Test Suite | 100% |
 | `tests/test_ssl_cascade_pipeline.py` | `test_onnx_cascade_routing()`, `test_cpu_latency_sla()` | Two-Tier Cascade SLA Validation | 100% |
 

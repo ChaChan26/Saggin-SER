@@ -262,11 +262,13 @@ def main():
             f.write('=== LightGBM Classification Report ===\n')
             f.write(classification_report(y_test, y_pred_opt, target_names=encoder.classes_, digits=4))
             
-    write_report(os.path.join(project_root, 'lightgbm_boosted_report.txt'))
-    write_report(os.path.join(project_root, 'lightgbm_standalone_report.txt'))
+    reports_dir = os.path.join(project_root, "reports")
+    os.makedirs(reports_dir, exist_ok=True)
+    write_report(os.path.join(reports_dir, 'lightgbm_boosted_report.txt'))
+    write_report(os.path.join(reports_dir, 'lightgbm_standalone_report.txt'))
     
     # Append to history log
-    history_path = os.path.join(project_root, 'lightgbm_history.log')
+    history_path = os.path.join(reports_dir, 'lightgbm_history.log')
     with open(history_path, 'a') as f:
         import datetime
         timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")

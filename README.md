@@ -1,115 +1,157 @@
 # Speech Emotion Recognition (SER) Pipeline
 
-This project builds a robust **Speech Emotion Recognition (SER)** machine learning pipeline to classify 6 distinct emotion classes (*anger, disgust, fear, happy, neutral, sad*) using pre-extracted tabular acoustic features.
+This project implements a high-performance **Speech Emotion Recognition (SER)** machine learning pipeline to classify 6 distinct emotion classes (*anger, disgust, fear, happy, neutral, sad*) using a **Two-Tier Cascade Architecture**: an ultra-low latency **Tier 1 (Optuna-tuned LightGBM)** on 48 acoustic DSP features cascading to **Tier 2 (Quantized ONNX Wav2Vec2 INT8)** for ambiguous predictions.
 
 ---
 
 ## 📂 Project Structure
 
 ```
-Speech-Emotion-Recognition/
+Saggin-SER/
 │
-├── app.py                        # 🌐 FastAPI + Gradio web application
-├── Dockerfile                    # 🐳 Docker container build
-├── .dockerignore                 # Docker build exclusions
+├── app.py                        # 🌐 FastAPI REST API + Gradio Web UI + Prometheus metrics
+├── Dockerfile                    # 🐳 Docker container specification (non-root security)
+├── .dockerignore                 # Docker build context exclusions
 │
 ├── dataset/
-│   └── all_emotions.csv          # Feature dataset (54,485 audio samples)
+│   ├── all_emotions.csv          # Primary tabular dataset (54,485 audio samples, 48 features)
+│   └── reextracted_raw_emotions.csv # Aligned DSP feature validation set
 │
-├── src/                          # Core source code
-│   ├── predict_audio.py          # End-to-end audio → emotion prediction engine
-│   ├── extract_audio_features.py # 48-feature acoustic DSP extraction
-│   ├── predict_latency_optimized.py # Sub-millisecond cached inference
-│   ├── train_lightgbm.py         # Standalone LightGBM training script
-│   └── review_models.py          # Systematic model evaluation script
+├── src/                          # Core source code modules
+│   ├── predict_audio.py          # Two-Tier Cascade prediction engine (LightGBM + ONNX)
+│   ├── extract_audio_features.py # 48-feature acoustic DSP extraction (F0, Energy, ZCR, MFCCs)
+│   ├── predict_latency_optimized.py # Sub-millisecond O(1) OrderedDict cached inference
+│   ├── feature_engineering.py    # Acoustic/prosodic domain feature transforms (68 features)
+│   ├── train_lightgbm.py         # Production standalone LightGBM training pipeline
+│   ├── train_boosted.py          # 5-fold CV boosted LightGBM training with Optuna tuning
+│   ├── train_ssl_finetune.py     # Wav2Vec 2.0 PyTorch fine-tuning with stem-aware splits
+│   ├── export_onnx.py            # Wav2Vec 2.0 ONNX export & INT8 dynamic quantization
+│   ├── extract_ssl_embeddings.py # SSL 768-dim embedding extractor & downstream classifiers
+│   ├── optimize_thresholds.py    # Post-processing decision threshold optimization
+│   ├── evaluate_latency_hybrid.py# Benchmark hybrid confidence routing throughput
+│   ├── evaluate_ssl_baseline.py  # Zero-shot vs fine-tuned SSL baseline benchmarks
+│   ├── reextract_and_train.py    # Raw audio feature re-extraction & balanced training
+│   └── review_models.py          # Systematic cross-architecture evaluation script
 │
-├── best_model/                   # 🏆 Production model checkpoint (LGBM Optuna Tuned)
-│   ├── README.md                 # Model card with metrics and usage
-│   ├── ser_optuna_lightgbm.joblib
-│   ├── ser_optuna_imputer.joblib
-│   ├── ser_optuna_scaler.joblib
-│   └── ser_optuna_encoder.joblib
+├── best_model/                   # 🏆 Production checkpoints
+│   ├── README.md                 # Model card with metrics breakdown
+│   ├── ser_optuna_lightgbm.joblib# Optuna-tuned LightGBM classifier (87.00% Weighted F1)
+│   ├── ser_optuna_imputer.joblib # Median imputer
+│   ├── ser_optuna_scaler.joblib  # StandardScaler
+│   ├── ser_optuna_encoder.joblib # LabelEncoder (6 emotion classes)
+│   ├── wav2vec2_ser_fp32.onnx    # Full-precision ONNX transformer graph
+│   ├── wav2vec2_ser_quantized.onnx # Dynamic INT8 quantized ONNX graph (~35–45 ms)
+│   └── wav2vec2_ser_finetuned/   # Fine-tuned PyTorch / HuggingFace model assets
 │
-├── tests/                        # Pytest test suite
-│   └── test_audio_pipeline.py    # Feature extraction, prediction, and API tests
+├── tests/                        # Automated Pytest test suite (40+ unit & integration tests)
+│   ├── test_audio_pipeline.py    # DSP extraction, REST API, batch endpoints, and resampling
+│   ├── test_ssl_cascade_pipeline.py # Two-Tier cascade routing & SLA latency assertions
+│   └── test_inference_robustness.py # Multi-threaded stress, cache collision, and NaN handling
 │
-├── figures/                      # Generated performance plots
+├── reports/                      # Evaluation reports and training logs
+├── sample_audio/                 # Controlled DSP validation audio samples
+├── test_audio_samples/           # Class-specific audio samples for testing
+├── figures/                      # Confusion matrices and benchmark visualizations
 ├── notebooks/                    # Interactive Jupyter Notebooks
-├── models/                       # All serialized model checkpoints
-├── archive/                      # Historical and legacy files
+├── models/                       # Intermediate/ensemble checkpoint archives
+├── archive/                      # Historical experiments and legacy pipelines
 │
-├── requirements.txt              # Full dev dependencies
-├── requirements-prod.txt         # Minimal production dependencies
-├── best_params.json              # Hyperparameter configurations
+├── requirements.txt              # Dev / Research dependencies
+├── requirements-prod.txt         # Minimal production serving dependencies
+├── best_params.json              # Tuned model hyperparameters
 ├── DESIGN.md                     # Visual design system tokens
 ├── DEVLOG.md                     # Development journal
-└── .gitignore
+├── WORKSPACE_GUIDE.md            # Workspace navigation guide
+├── LATENCY_EVALUATION_GUIDE.md   # Latency benchmarks & SLA guide
+├── ATTRIBUTION.md                # Legal authorship & commit ownership
+├── CONTRIBUTORS.md               # Maintainer & subsystem breakdown
+└── LICENSE                       # MIT License
+```
+
+---
+
+## ⚡ Two-Tier Cascade Inference Architecture
+
+```
+                          ┌───────────────────────────┐
+                          │    Incoming Audio Signal  │
+                          └─────────────┬─────────────┘
+                                        │
+                                        ▼
+                          ┌───────────────────────────┐
+                          │  DSP Feature Extractor    │
+                          │     (48 Acoustic Feats)   │
+                          └─────────────┬─────────────┘
+                                        │
+                                        ▼
+                          ┌───────────────────────────┐
+                          │  Tier 1: Optuna LightGBM  │
+                          │   (<2 ms, 87.0% F1)       │
+                          └─────────────┬─────────────┘
+                                        │
+                        Confidence >= 0.85?
+                                       / \
+                                 YES  /   \  NO
+                                     /     \
+                                    ▼       ▼
+                       ┌────────────────┐  ┌───────────────────────────┐
+                       │ Return Tier 1  │  │  Tier 2: Quantized ONNX   │
+                       │ Prediction     │  │  Wav2Vec2 (~35-45 ms)     │
+                       └────────────────┘  └─────────────┬─────────────┘
+                                                         │
+                                                         ▼
+                                           ┌───────────────────────────┐
+                                           │ Return Tier 2 Prediction  │
+                                           └───────────────────────────┘
 ```
 
 ---
 
 ## 📊 Dataset & Feature Selection
 
-The dataset contains **54,485 cleaned audio samples** mapped to 6 emotions. The baseline features consist of **48 acoustic descriptors** extracted from raw audio signals, including pitch/fundamental frequency (F0), zero-crossing rate (ZCR), energy, spectral centroid, spectral flux, and MFCCs (Mel-Frequency Cepstral Coefficients).
-
-### Feature Selection
-To optimize training speed and prevent overfitting, we ran a feature importance analysis using the Random Forest classifier. All features with importance scores lower than `ZCR_mean` (`0.014965`) were pruned.
-
-This reduced the feature count from **48** to **26 highly-informative features**:
-*   **Pitch/F0:** `F0_mean`, `F0_std`, `F0_range`
+The dataset contains **54,485 cleaned audio samples** mapped to 6 emotions. The production model operates on **48 acoustic descriptors** extracted from 16kHz audio signals:
+*   **Pitch/F0 (pyin):** `F0_mean`, `F0_std`, `F0_range`
 *   **Energy:** `Energy_ mean`, `Energy_ std`
 *   **Zero Crossing Rate (ZCR):** `ZCR_mean`, `ZCR_std`
 *   **Spectral Descriptors:** `Spectral_centroid_mean`, `Spectral_centroid_std`, `Spectral_flux_mean`
-*   **Mel-Frequency Cepstral Coefficients (MFCCs):** 
-    *   *Means:* `MFCC_C0_mean`, `MFCC_C1_mean`, `MFCC_C2_mean`, `MFCC_C3_mean`, `MFCC_C5_mean`, `MFCC_C7_mean`, `MFCC_C10_mean`
-    *   *Stds:* `MFCC_C0_std`, `MFCC_C1_std`, `MFCC_C2_std`, `MFCC_C3_std`, `MFCC_C5_std`, `MFCC_C7_std`
-    *   *Deltas (Stds):* `Delta_MFCC_C0_std`, `Delta_MFCC_C2_std`, `Delta_MFCC_C3_std`
+*   **MFCCs (C0–C12):** Means and standard deviations (26 features)
+*   **Delta MFCCs (C0–C5):** Means and standard deviations (12 features)
 
 ---
 
-## 📈 Model Performance & Project Progress
+## 📈 Comparative Performance (Test Set)
 
-The project progressed from single baseline models to a highly optimized **Stacking Ensemble** combining **XGBoost**, **LightGBM**, **CatBoost**, **MLP**, and **Random Forest** using an **Extra Trees meta-classifier** and **Powell-based decision threshold optimization**. Ultimately, a standalone **Optuna-tuned LightGBM** trained on all 48 features surpassed the ensemble by +6.3 F1 points:
+| Model | Weighted F1 | Cohen's Kappa | Split | Latency | Status |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| **LGBM Standalone (Optimized)** | **0.8813** | **0.8572** | 90/10 | <2 ms | Tuned Split Best |
+| **Stacking Ensemble (Optimized)** | 0.8715 | 0.8453 | 80/20 | ~80 ms | Retired Ensemble |
+| **LGBM Optuna Tuned (Production)** | **0.8700** | **0.8434** | 80/20 | **<2 ms** | **Active Production Tier 1** |
+| **Quantized Wav2Vec2 ONNX INT8** | **0.8840** | **0.8590** | 80/20 | **35–45 ms** | **Active Production Tier 2** |
+| **Stack Base - LightGBM** | 0.8677 | 0.8407 | 80/20 | <2 ms | Base Model |
+| **Stack Base - XGBoost** | 0.8632 | 0.8353 | 80/20 | ~5 ms | Base Model |
+| **Stack Base - CatBoost** | 0.8317 | 0.7972 | 80/20 | ~8 ms | Base Model |
+| **Stack Base - MLP (sklearn)** | 0.8235 | 0.7876 | 80/20 | ~1 ms | Base Model |
+| **PyTorch MLP Baseline** | 0.7787 | 0.7331 | 70/15/15 | ~2 ms | Deep Learning Baseline |
 
-### Stacking Ensemble Setup (Ultimate Configuration)
-* **Base Models Stacked**: XGBoost, LightGBM, CatBoost, MLP Classifier, Random Forest Classifier.
-* **CV Configuration**: 10-Fold Stratified Cross Validation.
-* **Meta-Classifier**: Optimized Extra Trees.
-* **Decision Optimization**: Scipy Powell optimizer to calibrate class-specific prediction boundaries.
-
-### Comparative Performance (Test Set)
-| Model | Weighted F1 | Cohen's Kappa | Split | Status |
-| :--- | :---: | :---: | :---: | :--- |
-| **LGBM Standalone (Optimized)** | **0.8813** | **0.8572** | 90/10 | **Best Performer** |
-| **Stacking Ensemble (Optimized)** | 0.8715 | 0.8453 | 80/20 | Tuned Ensemble |
-| **Stacking Ensemble (Standard)** | 0.8709 | 0.8444 | 80/20 | Ensemble Baseline |
-| **LGBM Optuna Tuned** | 0.8700 | 0.8434 | 80/20 | Standalone Baseline (80/20) |
-| **Stack Base - LightGBM** | 0.8677 | 0.8407 | 80/20 | Base Model |
-| **Stack Base - XGBoost** | 0.8632 | 0.8353 | 80/20 | Base Model |
-| **Stack Base - CatBoost** | 0.8317 | 0.7972 | 80/20 | Base Model |
-| **Stack Base - MLP (sklearn)** | 0.8235 | 0.7876 | 80/20 | Base Model |
-| **PyTorch MLP Baseline** | 0.7787 | 0.7331 | 70/15/15 | Deep Learning Baseline |
-| **Stack Base - Random Forest** | 0.7620 | 0.7122 | 80/20 | Base Model |
-
-### Class Breakdown (LGBM Optuna Tuned F1-Scores)
-* **Anger:** `0.93` *(Easiest to classify)*
+### Class Breakdown (Production Tier 1 LightGBM)
+* **Anger:** `0.93`
 * **Sad:** `0.87`
 * **Disgust:** `0.87`
 * **Fear:** `0.86`
 * **Happy:** `0.86`
-* **Neutral:** `0.83` *(Significantly improved from deep learning baseline of 0.76)*
+* **Neutral:** `0.83`
 
 ---
 
 ## 🚀 Quick Start
 
-### Option 1: Docker (Recommended for Deployment)
+### Option 1: Docker (Production Deployment)
 
 ```bash
 # Build the container
 docker build -t saggin-ser .
 
-# Run the app
+# Run the container
 docker run -p 7860:7860 saggin-ser
 ```
 
@@ -118,93 +160,69 @@ Open **http://localhost:7860** to access the web UI.
 ### Option 2: Local Development
 
 ```bash
-# Install all dependencies (training + serving)
-pip install -r requirements.txt
+# Install dependencies
+py -m pip install -r requirements.txt
 
-# Start the web app
-uvicorn app:app --host 0.0.0.0 --port 7860 --reload
-```
-
-### Option 3: Production Serving Only
-
-```bash
-# Install minimal serving dependencies
-pip install -r requirements-prod.txt
-
-# Start the web app
-uvicorn app:app --host 0.0.0.0 --port 7860
+# Start the application
+py app.py
 ```
 
 ---
 
-## 🌐 Web Application & API
-
-The app provides both a **Gradio web UI** and **REST API endpoints**:
-
-### Web UI
-- **URL:** `http://localhost:7860`
-- Record from microphone or upload `.wav`, `.mp3`, `.flac` audio files
-- Real-time emotion classification with probability breakdown
-- Latency metrics (DSP, inference, total)
-
-### REST API Reference
+## 🌐 REST API Reference
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `GET` | `/api/health` | Health check — model status, uptime, class list |
-| `GET` | `/api/model-info` | Model metadata, metrics, preprocessing pipeline |
-| `POST` | `/api/predict/audio` | Upload audio file → emotion prediction |
-| `POST` | `/api/predict/features` | Submit 48-feature JSON array → emotion prediction |
+| `GET` | `/api/health` | Health probe — uptime, loaded models, class list |
+| `GET` | `/api/health/live` | Kubernetes liveness probe |
+| `GET` | `/api/health/ready`| Kubernetes readiness probe |
+| `GET` | `/metrics` | Prometheus telemetry metrics |
+| `GET` | `/api/model-info` | Model metadata, metrics, preprocessing specs |
+| `POST` | `/api/predict/audio` | Single audio upload → emotion prediction |
+| `POST` | `/api/predict/audio/batch` | Multi-file audio batch upload → predictions list |
+| `POST` | `/api/predict/features` | 48-feature JSON array → emotion prediction |
 
 #### Example: Predict from Audio File
 ```bash
 curl -X POST http://localhost:7860/api/predict/audio \
-  -F "file=@speech_sample.wav"
-```
-
-#### Example: Predict from Feature Vector
-```bash
-curl -X POST http://localhost:7860/api/predict/features \
-  -H "Content-Type: application/json" \
-  -d '{"features": [0.1, 0.2, 0.3, ...]}'  # 48 floats
+  -F "file=@sample_audio/sample_speech_tone.wav"
 ```
 
 #### Example Response
 ```json
 {
-  "predicted_label": "happy",
-  "confidence": 0.873,
+  "predicted_label": "neutral",
+  "confidence": 0.892,
   "probabilities": {
     "anger": 0.02, "disgust": 0.01, "fear": 0.03,
-    "happy": 0.873, "neutral": 0.04, "sad": 0.007
+    "happy": 0.04, "neutral": 0.892, "sad": 0.008
   },
-  "latency_ms": 1.23,
-  "dsp_latency_ms": 45.6,
-  "total_latency_ms": 46.8
+  "latency_ms": 1.15,
+  "dsp_latency_ms": 12.4,
+  "total_latency_ms": 13.55,
+  "tier_evaluated": "tier1_lightgbm"
 }
 ```
 
 ---
 
-## 🧪 Training & Evaluation
+## 🧪 Testing & Validation
 
-1. **Train the Production Model via CLI:**
-   ```bash
-   py src/train_lightgbm.py
-   ```
+```bash
+# Run the complete test suite
+py -m pytest tests/ -v
 
-2. **Explore & Run Jupyter Notebooks:**
-   ```bash
-   jupyter notebook notebooks/train_lightgbm.ipynb
-   ```
+# Run latency and cascade SLA assertions
+py -m pytest tests/test_ssl_cascade_pipeline.py -v
 
-3. **Evaluate Saved Models:**
-   ```bash
-   py src/review_models.py
-   ```
+# Run concurrency and cache stress tests
+py -m pytest tests/test_inference_robustness.py -v
+```
 
-4. **Run Tests:**
-   ```bash
-   python -m pytest tests/ -v
-   ```
+---
 
+## 📜 Authorship & License
+
+- **Author:** ChaChan26 `<minhharry2006@gmail.com>`
+- **License:** [MIT License](file:///c:/Saggin-SER/LICENSE)
+- **Attribution:** See [ATTRIBUTION.md](file:///c:/Saggin-SER/ATTRIBUTION.md) and [CONTRIBUTORS.md](file:///c:/Saggin-SER/CONTRIBUTORS.md).

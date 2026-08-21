@@ -1,68 +1,72 @@
 # Speech Emotion Recognition Workspace Guide
 
-This guide documents the directory structure and the status of all files in this repository. All historical, legacy, or experimental files have been separated into the `archive/` folder to keep the workspace clean.
+This guide documents the directory structure and the status of all files in this repository. All historical, legacy, or experimental files have been organized into the `archive/` folder to maintain a clean workspace.
 
 ---
 
 ## 🟢 Active & Production-Ready Files
 
-These files represent the current optimized machine learning pipeline, web application, and deployment infrastructure.
+These files represent the current machine learning pipeline, two-tier cascade architecture, web application, and deployment infrastructure.
 
 | File / Folder Path | Type | Status | Description |
 | :--- | :---: | :---: | :--- |
-| 📄 **`app.py`** | Python Script | **Active (Deploy)** | FastAPI REST API + Gradio web UI. Serves SER predictions via HTTP endpoints and an interactive audio recording/upload interface. |
-| 📄 **`Dockerfile`** | Docker | **Active (Deploy)** | Multi-stage Docker container build using `python:3.11-slim` with `libsndfile1`, `ffmpeg`, `OMP_NUM_THREADS=1`. |
-| 📄 **`.dockerignore`** | Config | **Active (Deploy)** | Excludes training, research, and documentation files from the Docker image. |
-| 📄 **`DESIGN.md`** | Design Spec | **Active** | Visual design system tokens (dark mode palette, Inter/JetBrains Mono typography, emotion color codes). |
-| 📁 **`src/`** | Directory | **Active** | Core source code directory. |
-| ├── **`predict_audio.py`** | Python Script | **Active (Deploy)** | End-to-end audio → emotion prediction engine using `SERAudioPredictor` class. |
-| ├── **`extract_audio_features.py`** | Python Script | **Active (Deploy)** | DSP feature extraction (48 acoustic descriptors) from audio files/arrays. |
-| ├── **`predict_latency_optimized.py`** | Python Script | **Active** | Sub-millisecond cached inference with `FeatureCache` and `LatencyOptimizedInference`. |
-| ├── **`train_lightgbm.py`** | Python Script | **Active (Trained)** | Optuna Tuned LightGBM training on 80/20 stratified split. |
-| ├── **`review_models.py`** | Python Script | **Active** | Systematic evaluation of all serialized model checkpoints. |
-| 📁 **`notebooks/`** | Directory | **Active** | Interactive Jupyter notebooks for model training. |
-| ├── **`train_lightgbm.ipynb`** | Notebook | **Active (Trained)** | Interactive LightGBM pipeline with inline plots. |
-| ├── **`train_stacking_ensemble.ipynb`** | Notebook | **Active (Trained)** | Stacking Ensemble training notebook. |
-| 📁 **`best_model/`** | Directory | **Active (Deploy)** | Serialized production model assets (LGBM Optuna Tuned on 80/20 split). |
-| ├── `ser_optuna_lightgbm.joblib` | Binary Asset | **Trained** | LightGBM classifier checkpoint. |
-| ├── `ser_optuna_imputer.joblib` | Binary Asset | **Fitted** | Median feature imputer. |
-| ├── `ser_optuna_scaler.joblib` | Binary Asset | **Fitted** | Standard scaler. |
-| ├── `ser_optuna_encoder.joblib` | Binary Asset | **Fitted** | Target label encoder. |
-| 📁 **`tests/`** | Directory | **Active** | Pytest test suite for feature extraction, prediction, and API endpoints. |
-| ├── **`test_audio_pipeline.py`** | Python Script | **Active** | 20 unit/integration tests covering DSP, predictor, and FastAPI endpoints. |
-| 📁 **`models/`** | Directory | **Active (Output)** | Serialized pipeline artifacts for other standalone and ensemble models. |
-| 📁 **`figures/`** | Directory | **Active (Output)** | Output visualizations (confusion matrices, F1 bar charts, comparisons). |
-| 📄 **`best_params.json`** | JSON File | **Active (Config)** | Optimal hyperparameters for LightGBM, XGBoost, and CatBoost. |
-| 📁 `dataset/` | Directory | **Active (Data)** | Contains raw dataset `all_emotions.csv` with 48 acoustic features. |
-| 📄 `requirements.txt` | Config File | **Active** | Full Python dependencies (training + serving). |
-| 📄 `requirements-prod.txt` | Config File | **Active (Deploy)** | Minimal production dependencies for serving only. |
+| 📄 **`app.py`** | Python Script | **Active (Deploy)** | FastAPI REST API + Gradio web UI + Prometheus telemetry (`/metrics`). |
+| 📄 **`Dockerfile`** | Docker | **Active (Deploy)** | Hardened multi-stage container specification with non-root user (`appuser`). |
+| 📄 **`.dockerignore`** | Config | **Active (Deploy)** | Excludes training scripts, datasets, and research artifacts from Docker image. |
+| 📄 **`DESIGN.md`** | Design Spec | **Active** | Visual design system tokens (dark mode palette, typography, emotion color codes). |
+| 📁 **`src/`** | Directory | **Active** | Core source code directory (14 modules). |
+| ├── **`predict_audio.py`** | Python Script | **Active (Deploy)** | Two-Tier Cascade prediction engine (`SERAudioPredictor`) with LightGBM + ONNX. |
+| ├── **`extract_audio_features.py`** | Python Script | **Active (Deploy)** | DSP feature extraction (48 acoustic descriptors: F0, Energy, ZCR, MFCCs). |
+| ├── **`predict_latency_optimized.py`** | Python Script | **Active** | Sub-millisecond cached inference with thread-safe `FeatureCache` ($O(1)$ OrderedDict). |
+| ├── **`feature_engineering.py`** | Python Script | **Active** | Acoustic and prosodic feature engineering transforms (68 features). |
+| ├── **`train_lightgbm.py`** | Python Script | **Active (Trained)** | Production LightGBM training on 80/20 stratified split (87.00% Weighted F1). |
+| ├── **`train_boosted.py`** | Python Script | **Active** | Boosted LightGBM training with 5-fold CV and Optuna hyperparameter optimization. |
+| ├── **`train_ssl_finetune.py`** | Python Script | **Active** | PyTorch Wav2Vec 2.0 fine-tuning pipeline on 6-emotion speech corpus. |
+| ├── **`export_onnx.py`** | Python Script | **Active** | Wav2Vec 2.0 ONNX export and dynamic INT8 quantization. |
+| ├── **`extract_ssl_embeddings.py`** | Python Script | **Active** | Wav2Vec 2.0 768-dim latent representation extractor & downstream classifiers. |
+| ├── **`optimize_thresholds.py`** | Python Script | **Active** | Post-processing decision threshold optimization using Powell minimization. |
+| ├── **`evaluate_latency_hybrid.py`** | Python Script | **Active** | Throughput, cache hit, and confidence-routing latency evaluation harness. |
+| ├── **`evaluate_ssl_baseline.py`** | Python Script | **Active** | Zero-shot vs fine-tuned Wav2Vec2 baseline benchmark script. |
+| ├── **`reextract_and_train.py`** | Python Script | **Active** | Re-extracts 48 acoustic features from raw audio corpus and validates training. |
+| ├── **`review_models.py`** | Python Script | **Active** | Systematic cross-architecture evaluation and comparative benchmarking. |
+| 📁 **`best_model/`** | Directory | **Active (Deploy)** | Serialized production model checkpoints. |
+| ├── `ser_optuna_lightgbm.joblib` | Binary Asset | **Production Tier 1** | Standalone LightGBM model (87.00% F1, <2 ms). |
+| ├── `ser_optuna_imputer.joblib` | Binary Asset | **Fitted** | Median feature imputer (48 features). |
+| ├── `ser_optuna_scaler.joblib` | Binary Asset | **Fitted** | StandardScaler (48 features). |
+| ├── `ser_optuna_encoder.joblib` | Binary Asset | **Fitted** | Target LabelEncoder (6 classes). |
+| ├── `wav2vec2_ser_fp32.onnx` | Binary Asset | **Production** | Full-precision ONNX transformer graph. |
+| ├── `wav2vec2_ser_quantized.onnx` | Binary Asset | **Production Tier 2** | Dynamic INT8 quantized ONNX graph (~35–45 ms). |
+| ├── `wav2vec2_ser_finetuned/` | Directory | **Production** | Fine-tuned PyTorch / HuggingFace model checkpoint folder. |
+| 📁 **`tests/`** | Directory | **Active** | Automated test suite (40 unit and integration tests). |
+| ├── **`test_audio_pipeline.py`** | Python Script | **Active** | 23 tests covering DSP, predictor, and FastAPI endpoints. |
+| ├── **`test_ssl_cascade_pipeline.py`** | Python Script | **Active** | 11 tests covering cascade routing and latency SLAs. |
+| ├── **`test_inference_robustness.py`** | Python Script | **Active** | 6 tests covering thread safety, cache collisions, and NaN handling. |
+| 📁 **`reports/`** | Directory | **Active (Reports)** | Benchmarking reports, logs, and historical tuning records. |
+| ├── `models_review_report.txt` | Text Report | **Active** | Comparative multi-model benchmark report. |
+| ├── `lightgbm_standalone_report.txt` | Text Report | **Active** | Production LightGBM classification report. |
+| ├── `stacking_report.txt` | Text Report | **Active** | Stacking ensemble baseline report. |
+| ├── `ssl_benchmark_results.json` | JSON Metrics | **Active** | Wav2Vec2 vs LightGBM benchmark evaluation data. |
+| └── `lightgbm_history.log` | Log File | **Active** | Append-only tuning run history. |
+| 📁 **`notebooks/`** | Directory | **Active** | Interactive Jupyter notebooks (`train_lightgbm.ipynb`, `train_stacking_ensemble.ipynb`). |
+| 📁 **`dataset/`** | Directory | **Active (Data)** | Contains tabular feature dataset `all_emotions.csv` (54,485 samples). |
+| 📁 **`figures/`** | Directory | **Active (Output)** | Confusion matrices, F1 comparison charts, and evaluation plots. |
+| 📁 **`sample_audio/`** | Directory | **Active (Fixtures)** | Controlled DSP pitch/tone validation audio files. |
+| 📁 **`test_audio_samples/`** | Directory | **Active (Fixtures)** | 6 class-specific audio samples for integration testing. |
+| 📄 **`best_params.json`** | JSON File | **Active (Config)** | Tuned hyperparameters for LightGBM, XGBoost, and CatBoost. |
+| 📄 **`requirements.txt`** | Config File | **Active** | Full Python dependencies (training + serving). |
+| 📄 **`requirements-prod.txt`** | Config File | **Active (Deploy)** | Minimal production dependencies for container serving. |
 
 ---
 
 ## 🔴 Obsolete & Legacy Files (Archived)
-These files are kept for historical reference but are **no longer used** in production. They have been moved to the `archive/` folder.
 
-| File / Folder Path | Type | Status | Original Purpose / Why it is Obsolete |
+These files are preserved for historical reference in `archive/`:
+
+| File / Folder Path | Type | Status | Description / Reason for Archival |
 | :--- | :---: | :---: | :--- |
-| 📁 **`archive/notebooks/`** | Directory | **Obsolete** | Old experiment notebooks. |
-| ├── `train_stacking_ensemble.ipynb` | Notebook | **Obsolete** | Notebook version of the complex 10-fold Stacking Ensemble model. |
-| ├── `train_final_ensemble.ipynb` | Notebook | **Obsolete** | Weighted voting ensemble model baseline. |
-| ├── `production_ensemble_pipeline.ipynb` | Notebook | **Obsolete** | Older ensemble pipeline version. |
-| ├── `production_ensemble_pipeline_fixed.ipynb` | Notebook | **Obsolete** | Older ensemble pipeline version with bugfixes. |
-| ├── `production_optuna_pipeline.ipynb` | Notebook | **Obsolete** | Tuning hyperparameter search using Optuna. |
-| ├── `advanced_ml_models.ipynb` | Notebook | **Obsolete** | Exploratory tests with advanced classifiers. |
-| ├── `checking_csvfile.ipynb` | Notebook | **Obsolete** | Debug script to inspect the integrity of the raw CSV. |
-| ├── `ensemble_advanced.ipynb` | Notebook | **Obsolete** | Earlier experimental advanced ensemble notebook. |
-| ├── `random_forest.ipynb` | Notebook | **Obsolete** | Random Forest baseline model exploration. |
-| ├── `visualize_data.ipynb` | Notebook | **Obsolete** | Exploratory data visualization. |
-| 📁 **`archive/src/`** | Directory | **Obsolete** | Old CLI source scripts. |
-| ├── `train_stacking_ensemble.py` | Python Script | **Obsolete** | Complex Stacking Ensemble script (slow, complex deployment). |
-| ├── `train_final_ensemble.py` | Python Script | **Obsolete** | Old final weighted ensemble CLI. |
-| ├── `tune_pipeline.py` | Python Script | **Obsolete** | CLI parameter tuning runner using Optuna. |
-| ├── `mlp_baseline.py` | Python Script | **Obsolete** | Multilayer Perceptron PyTorch baseline script. |
-| ├── `neutral_improve.py` | Python Script | **Obsolete** | Target class threshold optimization for neutral class baseline. |
-| ├── `ensemble_advanced.py` | Python Script | **Obsolete** | Legacy advanced ensemble helper. |
-| ├── `extracted_ensemble_pipeline.py` | Python Script | **Obsolete** | Intermediate state of the ensembling pipeline. |
-| 📄 `archive/best_lightgbm_params.json` | JSON File | **Obsolete** | Legacy parameters (replaced by `best_params.json`). |
-| 📄 `archive/ensemble_weights.json` | JSON File | **Obsolete** | Voting weights for the legacy ensemble. |
-| 📄 `archive/stacking_report.txt` | Text File | **Obsolete** | Metrics report for the legacy Stacking Ensemble model. |
+| 📁 **`archive/Voice Emotion Dataset/`** | Directory | **Data Archive** | Thousands of raw `.wav` audio files from RAVDESS/SAVEE/CREMA-D. |
+| 📁 **`archive/notebooks/`** | Directory | **Obsolete** | 10 experimental exploration & baseline notebooks. |
+| 📁 **`archive/src/`** | Directory | **Obsolete** | 7 legacy scripts for voting ensembles and old MLPs. |
+| 📄 **`archive/LATENCY_EVALUATION_GUIDE.md`** | Markdown | **Obsolete** | Historical walkthrough of deleted ExtraTrees meta-model ensemble. |
+| 📄 **`archive/best_lightgbm_params.json`** | JSON File | **Obsolete** | Legacy parameters (superseded by root `best_params.json`). |
+| 📄 **`archive/ensemble_weights.json`** | JSON File | **Obsolete** | Hardcoded voting weights for deleted ensemble. |
