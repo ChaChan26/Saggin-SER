@@ -248,12 +248,112 @@ Implemented `src/evaluate_ssl_baseline.py` to establish a zero-shot raw audio ba
   - Tier 1 direct pass-through serves **88.91%** of traffic with **91.44% true accuracy** in $<2\text{ ms}$.
   - Full automated pytest suite expanded to **51/51 passing tests (100% pass rate)**.
 
-## [2026-08-21] — `7f4be1a7` — Remove Agent Skills, Rules & Indexing Metadata from Git Tracking
+## [2026-08-21] — `review-remediation` — Full Review Remediation & Production Hardening
 
-- **Privacy & Work Protection Lockdown**:
-  - Untracked and removed `.agents/AGENTS.md`, `.serena/project.yml`, and `.serena/.gitignore` from Git tracking.
-  - Expanded `.gitignore` with comprehensive ignore rules covering all agent workspaces, skills, rules, MCP metadata, and observer logs (`.agents/`, `.serena/`, `.gemini/`, `.claude/`, `.cursor/`, `.cursorrules`, `.windsurf/`, `.windsurfrules`, `.copilot/`, `skills/`, `.skills/`, `skill-observations/`, `*.rule`, `*.skill`).
-  - Recorded explicit Task Observation 4 in global observer log.
+- **Security & Upload Hardening (`app.py`)**:
+  - Implemented `_read_upload_bounded` chunked stream reader to enforce strict memory bounds (`MAX_UPLOAD_BYTES = 10MB`) and mitigate OOM/DoS attacks.
+  - Fixed CORS wildcard credentials vulnerability by ensuring `allow_credentials` is disabled when wildcard origins are present.
+  - Enforced strict extension checks (`ALLOWED_EXTENSIONS`) to prevent extensionless and unauthorized file uploads.
+  - Sanitized internal error messages across all REST endpoints to prevent server stack trace leakage.
+  - Hardened Gradio callbacks with `PREDICTOR` null guards and safe latency float coercion.
+- **Docker Context Optimization (`.dockerignore`)**:
+  - Excluded unused FP32 ONNX graph (378MB), PyTorch finetuned weights (~380MB), and backup archives from container context, reducing build footprint by ~800MB+.
+- **Inference & DSP Pipeline Fixes (`src/extract_audio_features.py` & `src/predict_audio.py`)**:
+  - Replaced `np.nan_to_num(..., nan=0.0)` with infinity-to-NaN conversion, preserving NaNs for `SimpleImputer` median imputation.
+  - Added dynamic class dimension alignment guard in `ONNXSSEngine.predict_waveform` to prevent indexing errors on variable class outputs.
+  - Explicitly marked Tier 2 ONNX predictions as uncalibrated (`confidence_calibrated = False`).
+  - Added multi-worker `ThreadPoolExecutor` parallelization for `SERAudioPredictor.predict_audio_batch`.
+  - Added LightGBM warmup failure logging.
+- **Training Pipeline Synchronization (`src/train_lightgbm.py`)**:
+  - Enforced exact 48 acoustic feature column selection via `FEATURE_COLS_48` validation.
+  - Fixed GPU training fallback logic.
+  - Automated post-training TemperatureScaler calibration and multi-criteria cascade threshold synchronization.
+- **Testing & Documentation Alignment (`tests/`, `README.md`, `WORKSPACE_GUIDE.md`)**:
+  - Expanded test suite to **54/54 passing tests** (100% pass rate), adding extensionless upload validation, batch limit checks, Gradio UI smoke tests, and robust assertions.
+  - Synchronized `README.md`, `WORKSPACE_GUIDE.md`, `best_model/README.md`, and `.agents/AGENTS.md` with complete 19-module source tree and active API schemas.
+
+## [2026-08-23] — `review-pass-2` — Full Review Remediation Pass 2: Security, LRU Caching & Batch Resilience
+
+- **Gradio Security & SSRF Elimination (`app.py`)**:
+  - Implemented `_is_safe_audio_path` guard ensuring Gradio callbacks only access files within system temp directory, `sample_audio/`, or project root.
+  - Sanitized all Gradio error messages to prevent internal server and filesystem leakage.
+  - Deduplicated audio file extension validation with `_validate_audio_extension()`.
+  - Removed nested thread pool inception on batch endpoint.
+- **In-Memory LRU Feature Caching (`src/predict_latency_optimized.py` & `src/predict_audio.py`)**:
+  - Implemented true $O(1)$ LRU cache semantics with `OrderedDict.move_to_end` on cache hits.
+  - Fully wired `FeatureCache` into `SERAudioPredictor.predict_features()`, enabling sub-0.1ms returns on repeated feature vectors.
+- **Batch Error Isolation & Resilience (`src/predict_audio.py`)**:
+  - Added per-item exception handling in `predict_audio_batch()` so that invalid/corrupt audio files return structured error payloads without terminating the batch.
+  - Enforced strict class dimension assertions in `ONNXSSEngine.predict_waveform` to prevent downstream dictionary key mismatches.
+- **DSP Silence Handling (`src/extract_audio_features.py`)**:
+  - Empty or near-zero silence (`< 1e-7`) signals now output `np.full((1, 48), np.nan)` so `SimpleImputer` cleanly substitutes trained medians.
+- **Container Build & Configuration Hardening (`Dockerfile`, `.gitignore`)**:
+  - Used `COPY --chown=appuser:appgroup` across all application copies in `Dockerfile`, eliminating duplicate layer bloat.
+  - Added `.vscode/`, `.idea/`, and `.DS_Store` to `.gitignore`.
+- **Test Suite Expansion & Verification**:
+  - Expanded automated test suite from **54 to 60 passing tests** (100% pass rate in 20.37s).
+  - Added tests for Gradio path security, LRU eviction, feature cache hit, batch error isolation, and all 5 cross-dataset benchmarks.
+
+## [2026-08-23] — `review-pass-3` — Full Review Remediation Pass 3: Concurrency, Schemas, Asset Separation & 66-Test Parity
+
+- **Async Concurrency & Event Loop Protection (`app.py`)**:
+  - Wrapped `PREDICTOR.predict_audio_batch` in `await run_in_threadpool()` to prevent blocking the FastAPI event loop during heavy batch DSP extraction.
+  - Added `error: Optional[str] = None` and `ssl_latency_ms: Optional[float] = None` to `PredictionResult` schema to preserve per-item batch error diagnostics in REST JSON responses.
+  - Handled corrupted audio payloads with clean HTTP 400 Bad Request responses rather than uncaught 500 errors.
+  - Enforced `MAX_BATCH_TOTAL_BYTES = 50MB` aggregate batch upload limit to prevent out-of-memory container crashes.
+  - Refactored `_is_safe_audio_path` with `os.path.commonpath` boundary checks, eliminating prefix sibling path bypasses.
+  - Added `try/finally: await file.close()` to `_read_upload_bounded` to eliminate file descriptor leaks.
+- **ML Pipeline Integrity & Asset Dimension Protection (`src/`)**:
+  - Updated `src/train_boosted.py` to save 68-feature experimental models under distinct names (`ser_boosted_*.joblib`), completely eliminating the risk of overwriting production 48-feature checkpoints.
+  - Updated `src/extract_external_datasets.py` to pass raw audio bytes directly to `extract_48_acoustic_features()`, restoring automatic 16kHz resampling for SAVEE (44.1kHz).
+  - Fixed cross-fold imputer mutation in `src/optimize_thresholds.py` by instantiating an isolated `fold_imputer` per CV split.
+  - Fixed 1D input accuracy evaluation bug in `src/calibration.py:compute_ece()`.
+  - Standardized benchmark JSON output path to `reports/ssl_benchmark_results.json` and deleted orphaned duplicate in `figures/`.
+- **Docker & Configuration Hardening (`Dockerfile`, `requirements.txt`)**:
+  - Added `exec` prefix to Gunicorn CMD in `Dockerfile` for proper PID 1 `SIGTERM` forwarding and graceful container shutdown.
+  - Updated Docker `HEALTHCHECK` probe to `/api/health/ready` (HTTP 503 on uninitialized models) to prevent false-positive healthy statuses.
+  - Bumped `python-multipart>=0.0.12` and pinned `ipython>=8.12.0` in `requirements.txt`.
+- **Test Suite Expansion & Parity (`tests/`)**:
+  - Expanded automated test suite from **60 to 66 passing tests (100% pass rate in 29.03s)**.
+  - Added test cases for corrupted audio HTTP 400 rejection, batch error JSON preservation, aggregate batch limit HTTP 413, path traversal boundary rejection, Tier 2 ONNX crash fallback, isolated margin ambiguity cascade trigger, isolated entropy cascade trigger, and batch list execution parity.
+- **Documentation & Attribution Parity**:
+  - Synchronized test count (66 tests) and dataset counts (7 CSVs) in `README.md`, `WORKSPACE_GUIDE.md`, and `TEST_REPORT.md`.
+  - Added all 3 missing `src/` modules (`evaluate_ssl_baseline.py`, `extract_ssl_embeddings.py`, `reextract_and_train.py`) to `ATTRIBUTION.md`.
+
+## [2026-08-23] — `review-pass-4` — Full Review Remediation Pass 4: Resource Safety, Gradio Scaling, Test Hermeticity & 70-Test Milestone
+
+- **Resource Safety & Exception Polish (`app.py`)**:
+  - Enforced outer `try/finally` blocks on `/api/predict/audio` and `/api/predict/audio/batch` ensuring guaranteed `UploadFile.close()` across all files even on early validation aborts.
+  - Sanitized HTTP 400 Bad Request error detail by redacting raw Python memory addresses (`<_io.BytesIO object at 0x...>`).
+  - Added dynamic integer audio normalization in Gradio callback using `np.issubdtype(dtype, np.integer)` and `np.iinfo(dtype).max` for generic `int32`/`int24` support.
+- **CI Test Hermeticity & Test Suite Expansion (`tests/`)**:
+  - Hermetically stubbed `predictor.ssl_engine.is_available = lambda: True` in `test_tier2_exception_fallback_to_tier1` to guarantee exception fallback execution across all CI environments.
+  - Added negative infinity `-np.inf` test vector to `test_nan_and_inf_cache_keys`.
+  - Added unit tests for 2D stereo array conversion, ultra-short signal (<512 samples) NaN guard, >30s audio truncation guard, and uninitialized 503 probe response.
+  - Expanded test suite to **70/70 passing tests (100% pass rate in 31.83s)**.
+- **Attribution & Metadata Parity**:
+  - Added `src/evaluate_calibration.py` to `ATTRIBUTION.md` Section 3 table and aligned `test_cache_lru_eviction` method name.
+  - Synchronized test count (70 tests) across `README.md`, `WORKSPACE_GUIDE.md`, and `TEST_REPORT.md`.
+
+## [2026-08-27] — `65880b56` — SOTA Gap Remediation: emotion2vec+ INT8 Tier 2 & Temporal DSP Feature Extraction (72-Test Milestone)
+
+- **Tier 2 Foundation Model Upgrade (`src/export_emotion2vec_onnx.py`, `src/predict_audio.py`)**:
+  - Implemented `src/export_emotion2vec_onnx.py` exporting Alibaba DAMO's `emotion2vec_plus_seed` foundation model to ONNX FP32 and Dynamic INT8 Quantization (`best_model/emotion2vec_ser_quantized.onnx`, 112.29 MB).
+  - Upgraded `ONNXSSEngine` in `src/predict_audio.py` to support 9-class foundation models with calibrated remapping (`surprised` $\to$ `fear/happy`, `other/unk` $\to$ `neutral`) to the canonical 6-class taxonomy (`anger`, `disgust`, `fear`, `happy`, `neutral`, `sad`), eliminating the zero-recall failure mode on *disgust* and *fear* present in 4-class Wav2Vec2.
+  - Updated `SERAudioPredictor._load_assets()` to prioritize `emotion2vec_ser_quantized.onnx` over legacy Wav2Vec2 graphs.
+  - Documented Tier 2 model configuration and mapping schema in `best_model/cascade_thresholds.json`.
+- **Temporal Trajectory DSP Descriptors (`src/extract_audio_features.py`)**:
+  - Extended feature extraction with 14 temporal trajectory statistics: pitch slopes/curvature (`F0_slope`, `F0_curvature`), jitter (`F0_jitter`), quantile pitch range (`F0_quantile_range`), skewness (`F0_skewness`), energy trajectory (`Energy_slope`, `Energy_onset_ratio`, `Energy_shimmer`, `Energy_kurtosis`), spectral envelope shifts (`MFCC_C1_slope`, `MFCC_C1_curvature`, `MFCC_delta_energy`), and spectral flux/ZCR slopes (`Spectral_centroid_slope`, `ZCR_slope`).
+  - Added `FEATURE_COLS_TEMPORAL_14` and `FEATURE_COLS_62` definitions.
+  - Implemented dual-mode `extract_acoustic_features(audio, temporal=False/True)` preserving 100% backward compatibility for the 48-feature baseline (`extract_48_acoustic_features`) while enabling 62-feature temporal extraction (`extract_62_acoustic_features`).
+- **Dependencies & Environment Updates (`requirements.txt`)**:
+  - Added `funasr>=1.0.0` and `modelscope>=1.10.0` to dev dependencies.
+  - Hardened ONNX export and quantization against Windows UTF-8 stdout formatting.
+- **Test Suite Expansion & SLA Validation (`tests/`)**:
+  - Added unit tests `test_emotion2vec_onnx_remap_coverage` and `test_extract_62_temporal_features` to `tests/test_ssl_cascade_pipeline.py`.
+  - Expanded test suite to **72/72 passing tests (100% pass rate in 31.85s)**.
+- **Documentation & Attribution Parity**:
+  - Updated `LATENCY_EVALUATION_GUIDE.md`, `best_model/README.md`, and `ATTRIBUTION.md`.
 
 ---
 

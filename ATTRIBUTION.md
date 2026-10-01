@@ -63,15 +63,19 @@ The following commit log certifies historical and continuous ownership of all co
 | `src/optimize_thresholds.py` | `ThresholdOptimizer`, `optimize_multiclass_thresholds()`, `Nelder-Mead` | Per-Class Decision Boundary Optimization | 100% |
 | `src/review_models.py` | `evaluate_all_checkpoints()`, `benchmark_architectures()` | Cross-Model Evaluation & Metric Verification | 100% |
 | `src/evaluate_latency_hybrid.py` | `evaluate_latency()`, `benchmark_throughput()` | Latency SLA & Throughput Verification | 100% |
-| `tests/test_inference_robustness.py` | `test_thread_safety_stress()`, `test_cache_fifo_eviction()`, `test_nan_and_inf_cache_keys()` | Multi-Threaded Concurrency & Chaos Stress Testing | 100% |
+| `tests/test_inference_robustness.py` | `test_thread_safety_stress()`, `test_cache_lru_eviction()`, `test_nan_and_inf_cache_keys()` | Multi-Threaded Concurrency & Chaos Stress Testing | 100% |
 | `tests/test_audio_pipeline.py` | `test_feature_extraction_shape()`, `test_fastapi_endpoints()`, `test_nan_handling()` | End-to-End Test Suite | 100% |
 | `src/extract_external_datasets.py` | `extract_savee_dataset()`, `extract_emodb_dataset()`, `extract_disaggregated_archive_corpora()` | External & Disaggregated Dataset Pipeline | 100% |
 | `src/evaluate_cross_dataset.py` | `evaluate_dataset()`, `run_loco_cross_corpus_experiments()`, `write_benchmark_report()` | Cross-Dataset & LOCO Benchmark Suite | 100% |
 | `src/calibration.py` | `TemperatureScaler`, `compute_ece()` | Expected Calibration Error & Temperature Scaling | 100% |
 | `src/fit_calibration_and_routing.py` | `fit_temperature_and_thresholds()`, `optimize_cascade_router()` | OOF Probability Calibration & Multi-Criteria Router Fitting | 100% |
-| `src/evaluate_calibration.py` | `benchmark_calibration_and_cascade()`, `evaluate_ece_reliability()` | Multi-Criteria Calibration & Cascade Benchmark | 100% |
+| `src/evaluate_calibration.py` | `main()`, `resolve_csv_path()` | Comprehensive Calibration & Multi-Criteria Cascade Benchmark | 100% |
 | `tests/test_cross_dataset.py` | `test_dataset_files_structure()`, `test_production_model_evaluation()`, `test_benchmark_report()` | Cross-Dataset Regression Test Suite | 100% |
 | `tests/test_ssl_cascade_pipeline.py` | `test_onnx_cascade_routing()`, `test_cpu_latency_sla()`, `test_temperature_scaler_math()` | Two-Tier Cascade & Calibration SLA Validation | 100% |
+| `src/evaluate_ssl_baseline.py` | `evaluate_wav2vec2_zero_shot()`, `evaluate_lightgbm_pipeline()`, `print_comparison_table()` | Wav2Vec2 vs LightGBM Zero-Shot Audio Benchmark | 100% |
+| `src/extract_ssl_embeddings.py` | `Wav2Vec2FeatureExtractor`, `extract_embeddings()`, `evaluate_embeddings_downstream()` | Wav2Vec2 768-Dim Latent Representation Extractor | 100% |
+| `src/reextract_and_train.py` | `reextract_dataset()`, `train_balanced_lightgbm()`, `backup_production_assets()` | Parity Re-Extraction & Class-Balanced Retraining | 100% |
+| `src/export_emotion2vec_onnx.py` | `export_emotion2vec_to_onnx()`, `quantize_onnx_int8()`, `benchmark_onnx_models()` | emotion2vec+ PyTorch to ONNX & INT8 Dynamic Quantization | 100% |
 
 ---
 
