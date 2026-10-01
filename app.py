@@ -83,6 +83,9 @@ EMOTION_EMOJI = {
 # Pydantic Schemas
 # ──────────────────────────────────────────────
 
+MAX_BATCH_TOTAL_BYTES = 50 * 1024 * 1024  # 50 MB total batch aggregate limit
+
+
 class FeaturesRequest(BaseModel):
     """Request body for /api/predict/features endpoint."""
     features: List[float] = Field(
@@ -100,26 +103,17 @@ class PredictionResult(BaseModel):
     latency_ms: float
     dsp_latency_ms: Optional[float] = None
     total_latency_ms: Optional[float] = None
+    ssl_latency_ms: Optional[float] = None
     tier_evaluated: Optional[str] = None
     confidence_calibrated: Optional[bool] = None
     routing_reason: Optional[str] = None
     margin: Optional[float] = None
     entropy: Optional[float] = None
+    error: Optional[str] = None
 
-class BatchAudioResult(BaseModel):
+class BatchAudioResult(PredictionResult):
     """Structured emotion prediction response for a single file in batch processing."""
     filename: str
-    predicted_label: str
-    confidence: float
-    probabilities: Dict[str, float]
-    latency_ms: float
-    dsp_latency_ms: Optional[float] = None
-    total_latency_ms: Optional[float] = None
-    tier_evaluated: Optional[str] = None
-    confidence_calibrated: Optional[bool] = None
-    routing_reason: Optional[str] = None
-    margin: Optional[float] = None
-    entropy: Optional[float] = None
 
 
 class HealthResponse(BaseModel):
@@ -137,6 +131,27 @@ class ModelInfoResponse(BaseModel):
     feature_count: int
     metrics: Dict[str, Any]
     preprocessing_pipeline: List[str]
+
+
+async def _read_upload_bounded(file: UploadFile, max_bytes: int = MAX_UPLOAD_BYTES) -> bytes:
+    """Read upload in chunks, raising HTTP 413 if payload exceeds limit, ensuring handle closure."""
+    try:
+        chunks = []
+        total = 0
+        while True:
+            chunk = await file.read(64 * 1024)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"File exceeds maximum size ({max_bytes // (1024*1024)} MB)."
+                )
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        await file.close()
 
 
 # ──────────────────────────────────────────────
@@ -177,7 +192,7 @@ cors_origins = [o.strip() for o in cors_origins_env.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
-    allow_credentials=cors_origins != ["*"],
+    allow_credentials="*" not in cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -227,7 +242,7 @@ async def model_info():
     if not PREDICTOR:
         raise HTTPException(status_code=503, detail="Model not loaded.")
     return ModelInfoResponse(
-        model_name="LGBM Optuna Tuned (Standalone)",
+        model_name="LGBM Optuna Tuned + Two-Tier Cascade",
         classes=list(PREDICTOR.classes),
         feature_count=48,
         metrics={
@@ -239,10 +254,11 @@ async def model_info():
         },
         preprocessing_pipeline=[
             "Silence Trimming (top_db=25)",
-            "Peak Volume Normalization (0.5 max)",
+            "Peak Volume Normalization (0.10 max)",
             "SimpleImputer(strategy='median')",
             "StandardScaler",
             "LabelEncoder (6 classes)",
+            "TemperatureScaler Probability Calibration",
         ],
     )
 
@@ -262,9 +278,36 @@ async def predict_features(request: FeaturesRequest):
         return PredictionResult(**result)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    except Exception as e:
+    except Exception:
         logger.exception("Feature prediction failed")
-        raise HTTPException(status_code=500, detail=f"Prediction error: {e}")
+        raise HTTPException(status_code=500, detail="Internal feature prediction error. Check server logs.")
+
+
+def _validate_audio_extension(filename: str) -> str:
+    """Validate file extension against allowed audio extensions."""
+    ext = os.path.splitext(filename or "")[1].lower()
+    if not ext or ext not in ALLOWED_EXTENSIONS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported or missing file format '{ext}' in file '{filename}'. Accepted: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
+        )
+    return ext
+
+
+def _is_safe_audio_path(path: str) -> bool:
+    """Validate that a filepath is strictly within safe directories (temp dir or sample_audio)."""
+    try:
+        resolved_path = os.path.realpath(os.path.abspath(path))
+        safe_dirs = [
+            os.path.realpath(tempfile.gettempdir()),
+            os.path.realpath(os.path.join(PROJECT_ROOT, "sample_audio")),
+        ]
+        return any(
+            os.path.commonpath([resolved_path, s_dir]) == s_dir
+            for s_dir in safe_dirs
+        )
+    except Exception:
+        return False
 
 
 @app.post("/api/predict/audio", response_model=PredictionResult, tags=["Prediction"])
@@ -273,45 +316,38 @@ async def predict_audio(file: UploadFile = File(..., description="Audio file (.w
     Predict emotion from an uploaded audio file.
     Processes audio completely in-memory (BytesIO) off the event loop without disk I/O.
     """
-    if not PREDICTOR:
-        raise HTTPException(status_code=503, detail="Model not loaded.")
-
-    if file.filename:
-        ext = os.path.splitext(file.filename)[1].lower()
-        if ext and ext not in ALLOWED_EXTENSIONS:
-            raise HTTPException(
-                status_code=422,
-                detail=f"Unsupported file format '{ext}'. Accepted: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
-            )
-
-    if file.size and file.size > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"File too large ({file.size / (1024*1024):.1f} MB). Maximum: {MAX_UPLOAD_BYTES / (1024*1024):.0f} MB."
-        )
-
     try:
-        content = await file.read()
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Failed to read uploaded audio stream: {e}")
+        if not PREDICTOR:
+            raise HTTPException(status_code=503, detail="Model not loaded.")
 
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(
-            status_code=413,
-            detail=f"File body exceeded size limit ({len(content) / (1024*1024):.1f} MB)."
-        )
+        fname = file.filename or "audio_file"
+        _validate_audio_extension(fname)
 
-    if len(content) == 0:
-        raise HTTPException(status_code=400, detail="Empty audio file provided.")
+        content = await _read_upload_bounded(file, max_bytes=MAX_UPLOAD_BYTES)
 
-    try:
+        if len(content) == 0:
+            raise HTTPException(status_code=400, detail="Empty audio file provided.")
+
         result = await run_in_threadpool(PREDICTOR.predict_audio, content)
         return PredictionResult(**result)
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    except Exception as e:
+    except Exception as exc:
+        exc_msg = str(exc).lower()
+        if any(term in exc_msg for term in ["format not recognized", "unsupported", "header", "could not read", "nobackend", "invalid", "error opening"]):
+            raise HTTPException(
+                status_code=400,
+                detail="Unable to decode audio payload: invalid or corrupted audio stream."
+            )
         logger.exception("Audio prediction failed")
-        raise HTTPException(status_code=500, detail=f"Audio processing error: {e}")
+        raise HTTPException(status_code=500, detail="Internal audio processing error. Check server logs.")
+    finally:
+        try:
+            await file.close()
+        except Exception:
+            pass
 
 
 @app.post("/api/predict/audio/batch", response_model=List[BatchAudioResult], tags=["Prediction"])
@@ -320,52 +356,39 @@ async def predict_audio_batch(files: List[UploadFile] = File(..., description="L
     Predict emotion from a batch of uploaded audio files.
     Processes audio completely in-memory via threadpool execution.
     """
-    if not PREDICTOR:
-        raise HTTPException(status_code=503, detail="Model not loaded.")
-
-    if not files or len(files) == 0:
-        raise HTTPException(status_code=400, detail="No audio files provided in batch upload.")
-
-    if len(files) > 50:
-        raise HTTPException(status_code=413, detail=f"Batch size too large ({len(files)} files). Maximum allowed is 50 files per request.")
-
-    filenames = []
-    contents = []
-
-    for file in files:
-        fname = file.filename or "audio_file"
-        filenames.append(fname)
-
-        ext = os.path.splitext(fname)[1].lower()
-        if ext and ext not in ALLOWED_EXTENSIONS:
-            raise HTTPException(
-                status_code=422,
-                detail=f"Unsupported file format '{ext}' in file '{fname}'. Accepted: {', '.join(sorted(ALLOWED_EXTENSIONS))}"
-            )
-
-        if file.size and file.size > MAX_UPLOAD_BYTES:
-            raise HTTPException(
-                status_code=413,
-                detail=f"File '{fname}' too large ({file.size / (1024*1024):.1f} MB). Maximum: {MAX_UPLOAD_BYTES / (1024*1024):.0f} MB."
-            )
-
-        try:
-            content = await file.read()
-        except Exception as e:
-            raise HTTPException(status_code=400, detail=f"Failed to read uploaded audio stream for '{fname}': {e}")
-
-        if len(content) > MAX_UPLOAD_BYTES:
-            raise HTTPException(
-                status_code=413,
-                detail=f"File '{fname}' body exceeded size limit ({len(content) / (1024*1024):.1f} MB)."
-            )
-
-        if len(content) == 0:
-            raise HTTPException(status_code=400, detail=f"Empty audio file provided: '{fname}'.")
-
-        contents.append(content)
-
     try:
+        if not PREDICTOR:
+            raise HTTPException(status_code=503, detail="Model not loaded.")
+
+        if not files or len(files) == 0:
+            raise HTTPException(status_code=400, detail="No audio files provided in batch upload.")
+
+        if len(files) > 50:
+            raise HTTPException(status_code=413, detail=f"Batch size too large ({len(files)} files). Maximum allowed is 50 files per request.")
+
+        filenames = []
+        contents = []
+        total_batch_bytes = 0
+
+        for file in files:
+            fname = file.filename or "audio_file"
+            filenames.append(fname)
+            _validate_audio_extension(fname)
+
+            content = await _read_upload_bounded(file, max_bytes=MAX_UPLOAD_BYTES)
+
+            if len(content) == 0:
+                raise HTTPException(status_code=400, detail=f"Empty audio file provided: '{fname}'.")
+
+            total_batch_bytes += len(content)
+            if total_batch_bytes > MAX_BATCH_TOTAL_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"Total batch upload exceeds maximum aggregate size ({MAX_BATCH_TOTAL_BYTES // (1024*1024)} MB)."
+                )
+
+            contents.append(content)
+
         raw_results = await run_in_threadpool(PREDICTOR.predict_audio_batch, contents)
         batch_results = []
         for fname, res in zip(filenames, raw_results):
@@ -373,11 +396,19 @@ async def predict_audio_batch(files: List[UploadFile] = File(..., description="L
             item_dict["filename"] = fname
             batch_results.append(BatchAudioResult(**item_dict))
         return batch_results
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
-    except Exception as e:
+    except Exception:
         logger.exception("Batch audio prediction failed")
-        raise HTTPException(status_code=500, detail=f"Batch audio processing error: {e}")
+        raise HTTPException(status_code=500, detail="Internal batch audio processing error. Check server logs.")
+    finally:
+        for f in files:
+            try:
+                await f.close()
+            except Exception:
+                pass
 
 
 # ──────────────────────────────────────────────
@@ -425,18 +456,24 @@ def _build_gradio_app():
 
     def predict_from_audio(audio_input):
         """Gradio callback for audio prediction."""
+        if PREDICTOR is None:
+            return {}, "⚠️ *Model assets are still initializing. Please wait a moment.*"
+
         if audio_input is None:
             return {}, "🎤 *Please record audio or upload an audio file to analyze.*"
 
         try:
             if isinstance(audio_input, tuple):
                 sr, audio_data = audio_input
-                if audio_data.dtype == np.int16:
-                    audio_data = audio_data.astype(np.float32) / 32768.0
+                if np.issubdtype(audio_data.dtype, np.integer):
+                    max_val = float(np.iinfo(audio_data.dtype).max)
+                    audio_data = audio_data.astype(np.float32) / max_val
                 else:
                     audio_data = audio_data.astype(np.float32)
                 result = PREDICTOR.predict_audio(audio_data, sample_rate=sr)
             elif isinstance(audio_input, str):
+                if not _is_safe_audio_path(audio_input):
+                    return {}, "❌ **Invalid audio file path provided.**"
                 result = PREDICTOR.predict_audio(audio_input)
             else:
                 return {}, "⚠️ *Unsupported audio format.*"
@@ -445,9 +482,11 @@ def _build_gradio_app():
             conf = result["confidence"]
             probs = result["probabilities"]
 
-            dsp_ms = result.get("dsp_latency_ms", 0)
-            inf_ms = result.get("latency_ms", 0)
-            total_ms = result.get("total_latency_ms", 0)
+            dsp_ms = result.get("dsp_latency_ms") or 0.0
+            inf_ms = result.get("latency_ms") or 0.0
+            total_ms = result.get("total_latency_ms") or 0.0
+            tier_eval = result.get("tier_evaluated", "tier1_lightgbm")
+            tier_name = "Tier 2 ONNX Wav2Vec2" if "tier2" in tier_eval else "Tier 1 LightGBM"
 
             emoji = EMOTION_EMOJI.get(label, "🎵")
 
@@ -455,18 +494,22 @@ def _build_gradio_app():
 
 | Metric | Value |
 | :--- | :--- |
+| **Active Model Tier** | `{tier_name}` |
 | **DSP Feature Extraction** | `{dsp_ms:.1f} ms` |
-| **Model Inference (LGBM)** | `{inf_ms:.2f} ms` |
+| **Model Inference Latency** | `{inf_ms:.2f} ms` |
 | **Total Pipeline Latency** | `{total_ms:.1f} ms` |
 """
             return probs, latency_md
 
-        except Exception as e:
+        except Exception:
             logger.exception("Gradio prediction error")
-            return {}, f"❌ **Error processing audio:** `{str(e)}`"
+            return {}, "❌ **Error processing audio. Please verify your audio file format.**"
 
     def predict_from_audio_batch(file_list):
         """Gradio callback for batch audio prediction."""
+        if PREDICTOR is None:
+            return None, "⚠️ *Model assets are still initializing. Please wait a moment.*"
+
         if not file_list:
             return None, "📁 *Please upload one or more audio files to run batch analysis.*"
 
@@ -474,26 +517,24 @@ def _build_gradio_app():
             audio_paths = []
             filenames = []
             for file_obj in file_list:
-                if isinstance(file_obj, str):
-                    audio_paths.append(file_obj)
-                    filenames.append(os.path.basename(file_obj))
-                elif hasattr(file_obj, "name"):
-                    audio_paths.append(file_obj.name)
-                    filenames.append(os.path.basename(file_obj.name))
+                path = file_obj if isinstance(file_obj, str) else getattr(file_obj, "name", None)
+                if path and _is_safe_audio_path(path):
+                    audio_paths.append(path)
+                    filenames.append(os.path.basename(path))
 
             if not audio_paths:
-                return None, "⚠️ *No valid audio files provided.*"
+                return None, "⚠️ *No valid audio files provided or files outside allowed paths.*"
 
             raw_results = PREDICTOR.predict_audio_batch(audio_paths)
 
             rows = []
             for fname, res in zip(filenames, raw_results):
-                label = res["predicted_label"]
+                label = res.get("predicted_label", "unknown")
                 emoji = EMOTION_EMOJI.get(label, "🎵")
-                conf_str = f"{res['confidence'] * 100:.1f}%"
-                dsp_ms = round(res.get("dsp_latency_ms", 0), 2)
-                inf_ms = round(res.get("latency_ms", 0), 2)
-                total_ms = round(res.get("total_latency_ms", 0), 2)
+                conf_str = f"{res.get('confidence', 0.0) * 100:.1f}%"
+                dsp_ms = round(res.get("dsp_latency_ms") or 0.0, 2)
+                inf_ms = round(res.get("latency_ms") or 0.0, 2)
+                total_ms = round(res.get("total_latency_ms") or 0.0, 2)
                 rows.append([fname, f"{emoji} {label.upper()}", conf_str, dsp_ms, inf_ms, total_ms])
 
             avg_latency = np.mean([r[5] for r in rows]) if rows else 0.0
@@ -504,9 +545,9 @@ def _build_gradio_app():
 """
             return rows, summary_md
 
-        except Exception as e:
+        except Exception:
             logger.exception("Gradio batch prediction error")
-            return None, f"❌ **Error processing batch audio:** `{str(e)}`"
+            return None, "❌ **Error processing batch audio. Please verify the uploaded files.**"
 
     _theme = gr.themes.Base(
         primary_hue=gr.themes.colors.violet,
@@ -561,9 +602,9 @@ def _build_gradio_app():
                         )
 
                         sample_files = [
-                            os.path.join("sample_audio", "sample_speech_tone.wav"),
-                            os.path.join("sample_audio", "sample_high_pitch.wav"),
-                            os.path.join("sample_audio", "sample_low_pitch.wav"),
+                            os.path.join(PROJECT_ROOT, "sample_audio", "sample_speech_tone.wav"),
+                            os.path.join(PROJECT_ROOT, "sample_audio", "sample_high_pitch.wav"),
+                            os.path.join(PROJECT_ROOT, "sample_audio", "sample_low_pitch.wav"),
                         ]
                         existing_samples = [f for f in sample_files if os.path.exists(f)]
                         if existing_samples:

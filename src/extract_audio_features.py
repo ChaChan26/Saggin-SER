@@ -15,6 +15,8 @@ import numpy as np
 import librosa
 import soundfile as sf
 
+import scipy.stats as stats
+
 FEATURE_COLS_48 = [
     'F0_mean', 'F0_std', 'F0_range', 'Energy_ mean', 'Energy_ std',
     'ZCR_mean', 'ZCR_std', 'Spectral_centroid_mean', 'Spectral_centroid_std',
@@ -30,6 +32,15 @@ FEATURE_COLS_48 = [
     'Delta_MFCC_C1_std', 'Delta_MFCC_C2_std', 'Delta_MFCC_C3_std',
     'Delta_MFCC_C4_std', 'Delta_MFCC_C5_std'
 ]
+
+FEATURE_COLS_TEMPORAL_14 = [
+    'F0_slope', 'F0_curvature', 'F0_jitter', 'F0_quantile_range', 'F0_skewness',
+    'Energy_slope', 'Energy_onset_ratio', 'Energy_shimmer', 'Energy_kurtosis',
+    'MFCC_C1_slope', 'MFCC_C1_curvature', 'MFCC_delta_energy',
+    'Spectral_centroid_slope', 'ZCR_slope'
+]
+
+FEATURE_COLS_62 = FEATURE_COLS_48 + FEATURE_COLS_TEMPORAL_14
 
 def load_audio_signal(
     audio_input: Union[str, bytes, np.ndarray],
@@ -71,18 +82,22 @@ def load_audio_signal(
 
     return y, sr
 
-def extract_48_acoustic_features(
+def extract_acoustic_features(
     audio_input: Union[str, bytes, np.ndarray],
-    sample_rate: Optional[int] = 16000
+    sample_rate: Optional[int] = 16000,
+    temporal: bool = False
 ) -> np.ndarray:
     """
-    Extract exact 48 acoustic descriptors from an audio signal matching all_emotions.csv schema.
+    Extract acoustic descriptors from an audio signal.
+    If temporal=False: returns exact 48 features matching all_emotions.csv schema.
+    If temporal=True: returns 62 features (48 baseline + 14 temporal trajectory statistics).
     """
     y, sr = load_audio_signal(audio_input, target_sr=sample_rate)
 
-    # Handle empty or near-zero silent audio
-    if len(y) == 0 or np.max(np.abs(y)) < 1e-7:
-        return np.zeros((1, 48), dtype=np.float64)
+    # Handle empty, ultra-short, or near-zero silent audio
+    dim = 62 if temporal else 48
+    if len(y) < 512 or np.max(np.abs(y)) < 1e-7:
+        return np.full((1, dim), np.nan, dtype=np.float64)
 
     # 0. Silence Trimming & Peak Scaling Calibrated to Dataset Statistics
     try:
@@ -177,8 +192,55 @@ def extract_48_acoustic_features(
         *delta_stds
     ]
 
-    assert len(features) == 48, f"Extracted {len(features)} features, expected 48"
+    if temporal:
+        # 7. Compute 14 Temporal Trajectory Descriptors
+        f0_slope = float(np.polyfit(np.arange(len(f0_valid)), f0_valid, 1)[0]) if len(f0_valid) >= 3 else 0.0
+        f0_curv = float(np.polyfit(np.arange(len(f0_valid)), f0_valid, 2)[0]) if len(f0_valid) >= 3 else 0.0
+        f0_jitter = float(np.mean(np.abs(np.diff(f0_valid)))) if len(f0_valid) >= 2 else 0.0
+        f0_q_range = float(np.percentile(f0_valid, 90) - np.percentile(f0_valid, 10)) if len(f0_valid) >= 5 else f0_range
+        f0_skew = float(stats.skew(f0_valid)) if len(f0_valid) >= 5 else 0.0
+
+        n_q = max(1, len(rms) // 4)
+        energy_onset_ratio = float(np.mean(rms[:n_q]) / (np.mean(rms[-n_q:]) + 1e-6))
+        energy_slope = float(np.polyfit(np.arange(len(rms)), rms, 1)[0]) if len(rms) >= 3 else 0.0
+        energy_shimmer = float(np.mean(np.abs(np.diff(rms)))) if len(rms) >= 2 else 0.0
+        energy_kurt = float(stats.kurtosis(rms)) if len(rms) >= 5 else 0.0
+
+        c1_slope = float(np.polyfit(np.arange(mfcc.shape[1]), mfcc[1], 1)[0]) if mfcc.shape[1] >= 3 else 0.0
+        c1_curv = float(np.polyfit(np.arange(mfcc.shape[1]), mfcc[1], 2)[0]) if mfcc.shape[1] >= 3 else 0.0
+        mfcc_delta_energy = float(np.sqrt(np.mean(delta_mfcc ** 2)))
+
+        sc_slope = float(np.polyfit(np.arange(len(spec_cent)), spec_cent, 1)[0]) if len(spec_cent) >= 3 else 0.0
+        zcr_slope = float(np.polyfit(np.arange(len(zcr)), zcr, 1)[0]) if len(zcr) >= 3 else 0.0
+
+        temporal_features = [
+            f0_slope, f0_curv, f0_jitter, f0_q_range, f0_skew,
+            energy_slope, energy_onset_ratio, energy_shimmer, energy_kurt,
+            c1_slope, c1_curv, mfcc_delta_energy,
+            sc_slope, zcr_slope
+        ]
+        features.extend(temporal_features)
+        assert len(features) == 62, f"Extracted {len(features)} features, expected 62"
+    else:
+        assert len(features) == 48, f"Extracted {len(features)} features, expected 48"
 
     feat_arr = np.array(features, dtype=np.float64).reshape(1, -1)
-    feat_arr = np.nan_to_num(feat_arr, nan=0.0, posinf=0.0, neginf=0.0)
+    # Convert infinities to NaN so downstream SimpleImputer can impute medians
+    feat_arr = np.where(np.isinf(feat_arr), np.nan, feat_arr)
     return feat_arr
+
+
+def extract_48_acoustic_features(
+    audio_input: Union[str, bytes, np.ndarray],
+    sample_rate: Optional[int] = 16000
+) -> np.ndarray:
+    """Extract exact 48 acoustic descriptors (backward-compatible API)."""
+    return extract_acoustic_features(audio_input, sample_rate=sample_rate, temporal=False)
+
+
+def extract_62_acoustic_features(
+    audio_input: Union[str, bytes, np.ndarray],
+    sample_rate: Optional[int] = 16000
+) -> np.ndarray:
+    """Extract 62 acoustic descriptors (48 baseline + 14 temporal trajectory statistics)."""
+    return extract_acoustic_features(audio_input, sample_rate=sample_rate, temporal=True)

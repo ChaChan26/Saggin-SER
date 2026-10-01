@@ -44,4 +44,14 @@ src/feature_engineering.py
 # Config
 best_params.json
 .agents/
+.serena/
 scratch/
+
+# Unnecessary model variants & backups (only INT8 quantized ONNX needed)
+best_model/wav2vec2_ser_fp32.onnx
+best_model/wav2vec2_ser_finetuned/
+best_model/backup/
+best_model/README.md
+
+# Large backups
+*.zip

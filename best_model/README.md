@@ -18,37 +18,36 @@ This directory contains the serialized assets for the absolute best-performing S
 ---
 
 ## File Contents
-1. `ser_optuna_lightgbm.joblib`: Serialized LightGBM classifier checkpoint.
+1. `ser_optuna_lightgbm.joblib`: Serialized LightGBM classifier checkpoint (Tier 1 fast tree model).
 2. `ser_optuna_imputer.joblib`: SimpleImputer (strategy="median") fitted on 48 features.
 3. `ser_optuna_scaler.joblib`: StandardScaler fitted on 48 features of the training set.
 4. `ser_optuna_encoder.joblib`: LabelEncoder mapping string categories back to indices.
-
-> **Note:** The imputer is now serialized and included with this checkpoint, making predictions safer and more robust to missing values or infinities.
+5. `ser_optuna_temperature_scaler.joblib`: TemperatureScaler probability calibrator parameter ($T = 1.1515$).
+6. `cascade_thresholds.json`: Multi-criteria routing policy configuration (per-class thresholds, margin, entropy, emotion2vec metadata).
+7. `emotion2vec_ser_quantized.onnx`: Dynamic INT8 Quantized ONNX emotion2vec+ foundation model (Tier 2 primary).
+8. `emotion2vec_ser_fp32.onnx`: Full-precision ONNX emotion2vec+ graph.
+9. `wav2vec2_ser_quantized.onnx`: Dynamic INT8 Quantized ONNX Wav2Vec2 model graph (Tier 2 fallback).
+10. `wav2vec2_ser_fp32.onnx`: Full-precision ONNX transformer fallback graph.
+11. `wav2vec2_ser_finetuned/`: PyTorch fine-tuned Wav2Vec2 transformer checkpoint weights directory.
 
 ---
 
-## How to Load and Predict (Python Code Snippet)
+## How to Load and Predict (Production Cascade API)
 
 ```python
-import os
-import joblib
+from src.predict_audio import SERAudioPredictor
+
+# Initialize two-tier cascade predictor
+predictor = SERAudioPredictor()
+
+# Option A: Predict from raw audio file (.wav, .mp3, .flac)
+result = predictor.predict_audio("sample_audio/sample_speech_tone.wav")
+print(f"Predicted Emotion: {result['predicted_label']} ({result['confidence']*100:.1f}%)")
+print(f"Active Tier: {result['tier_evaluated']}, Latency: {result['total_latency_ms']:.1f}ms")
+
+# Option B: Predict directly from 48-feature acoustic vector
 import numpy as np
-
-# Load assets
-model = joblib.load("ser_optuna_lightgbm.joblib")
-imputer = joblib.load("ser_optuna_imputer.joblib")
-scaler = joblib.load("ser_optuna_scaler.joblib")
-encoder = joblib.load("ser_optuna_encoder.joblib")
-
-# Example input: 48 acoustic features (1 sample)
 dummy_features = np.random.randn(1, 48)
-
-# Preprocess and run prediction
-imputed_features = imputer.transform(dummy_features)
-scaled_features = scaler.transform(imputed_features)
-prediction_idx = model.predict(scaled_features)[0]
-
-# Decode label to string
-emotion_label = encoder.inverse_transform([prediction_idx])[0]
-print(f"Predicted Emotion: {emotion_label}")
+feat_result = predictor.predict_features(dummy_features)
+print(f"Feature Prediction: {feat_result['predicted_label']}")
 ```

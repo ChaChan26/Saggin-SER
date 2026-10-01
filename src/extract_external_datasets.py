@@ -68,11 +68,10 @@ EMODB_LABEL_MAP = {
 
 
 def _process_audio_bytes(args: Tuple[bytes, str]) -> Optional[Dict[str, Any]]:
-    """Helper worker function to extract features from audio bytes."""
+    """Helper worker function to extract features from audio bytes with automatic 16kHz resampling."""
     audio_bytes, label = args
     try:
-        data, sr = sf.read(io.BytesIO(audio_bytes))
-        feats = extract_48_acoustic_features(data, sample_rate=sr).flatten()
+        feats = extract_48_acoustic_features(audio_bytes).flatten()
         row = {col: float(val) for col, val in zip(FEATURE_COLS_48, feats)}
         row["label"] = label
         return row

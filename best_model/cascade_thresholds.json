@@ -12,6 +12,15 @@
   "entropy_threshold": 1.25,
   "temperature": 1.1514924298974503,
   "is_calibrated": true,
+  "tier2_model": "emotion2vec_plus_seed",
+  "tier2_label_map": {
+    "anger": "anger",
+    "disgust": "disgust",
+    "fear": "fear + 0.5*surprised",
+    "happy": "happy + 0.5*surprised",
+    "neutral": "neutral + other + unk",
+    "sad": "sad"
+  },
   "classes": [
     "anger",
     "disgust",

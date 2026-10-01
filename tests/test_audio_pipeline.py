@@ -44,7 +44,12 @@ def test_silent_audio_extraction():
     features = extract_48_acoustic_features(silence)
 
     assert features.shape == (1, 48)
-    assert not np.isnan(features).any()
+    assert np.isnan(features).all()
+
+    # Verify predictor handles silence gracefully via SimpleImputer median imputation
+    predictor = SERAudioPredictor()
+    res = predictor.predict_audio(silence)
+    assert res["predicted_label"] in predictor.classes
 
 
 # ──────────────────────────────────────────────
@@ -193,7 +198,7 @@ class TestModelInfoEndpoint:
 
     def test_model_info_structure(self, api_client):
         data = api_client.get("/api/model-info").json()
-        assert data["model_name"] == "LGBM Optuna Tuned (Standalone)"
+        assert data["model_name"] == "LGBM Optuna Tuned + Two-Tier Cascade"
         assert len(data["classes"]) == 6
         assert data["feature_count"] == 48
         assert "weighted_f1" in data["metrics"]
@@ -256,6 +261,21 @@ class TestPredictAudioEndpoint:
         )
         assert resp.status_code == 422
 
+    def test_extensionless_file_rejected(self, api_client):
+        wav_data = _make_wav_bytes(duration_s=0.5)
+        resp = api_client.post(
+            "/api/predict/audio",
+            files={"file": ("audio_no_ext", wav_data, "application/octet-stream")},
+        )
+        assert resp.status_code == 422
+
+    def test_corrupted_audio_file_returns_400(self, api_client):
+        corrupt_data = b"NOT_A_VALID_RIFF_WAVE_HEADER_JUST_RANDOM_GARBAGE_BYTES"
+        files = {"file": ("corrupt.wav", corrupt_data, "audio/wav")}
+        resp = api_client.post("/api/predict/audio", files=files)
+        assert resp.status_code == 400
+        assert "Unable to decode audio payload" in resp.json()["detail"]
+
     def test_no_file_returns_error(self, api_client):
         resp = api_client.post("/api/predict/audio")
         assert resp.status_code == 422
@@ -291,6 +311,22 @@ class TestPredictAudioBatchEndpoint:
             assert "dsp_latency_ms" in item
             assert "total_latency_ms" in item
 
+    def test_batch_error_field_preserved_in_json(self, api_client):
+        valid_wav = _make_wav_bytes(duration_s=0.5)
+        corrupt_wav = b"GARBAGE_HEADER_CORRUPTED"
+        files = [
+            ("files", ("good.wav", valid_wav, "audio/wav")),
+            ("files", ("bad.wav", corrupt_wav, "audio/wav")),
+        ]
+        resp = api_client.post("/api/predict/audio/batch", files=files)
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data) == 2
+        assert data[0]["predicted_label"] in {"anger", "disgust", "fear", "happy", "neutral", "sad"}
+        assert data[1]["predicted_label"] == "error"
+        assert "error" in data[1]
+        assert data[1]["error"] is not None
+
     def test_empty_batch_rejected(self, api_client):
         resp = api_client.post("/api/predict/audio/batch")
         assert resp.status_code == 422
@@ -312,4 +348,105 @@ class TestPredictAudioBatchEndpoint:
         ]
         resp = api_client.post("/api/predict/audio/batch", files=files)
         assert resp.status_code == 422
+
+    def test_batch_exceeding_max_limit_rejected(self, api_client):
+        wav_data = _make_wav_bytes(duration_s=0.1)
+        files = [("files", (f"audio_{i}.wav", wav_data, "audio/wav")) for i in range(51)]
+        resp = api_client.post("/api/predict/audio/batch", files=files)
+        assert resp.status_code == 413
+
+    def test_batch_aggregate_size_limit_rejected(self, api_client):
+        # 6 files of 9MB = 54MB (exceeds 50MB aggregate limit)
+        dummy_chunk = b"RIFF" + b"\x00" * (9 * 1024 * 1024)
+        files = [("files", (f"audio_{i}.wav", dummy_chunk, "audio/wav")) for i in range(6)]
+        resp = api_client.post("/api/predict/audio/batch", files=files)
+        assert resp.status_code == 413
+        assert "maximum aggregate size" in resp.json()["detail"]
+
+
+class TestGradioIntegration:
+    def test_gradio_blocks_constructed(self):
+        from app import _build_gradio_app
+        demo = _build_gradio_app()
+        assert demo is not None
+
+    def test_gradio_unsafe_path_rejected(self):
+        import tempfile
+        from app import _is_safe_audio_path
+        assert not _is_safe_audio_path("/etc/passwd")
+        assert not _is_safe_audio_path("C:\\Windows\\System32\\config\\SAM")
+        assert not _is_safe_audio_path(f"{tempfile.gettempdir()}_malicious/sample.wav")
+        assert not _is_safe_audio_path(os.path.join(PROJECT_ROOT, "app.py"))
+        assert _is_safe_audio_path(os.path.join(PROJECT_ROOT, "sample_audio", "sample_speech_tone.wav"))
+
+
+class TestPredictorRobustness:
+    def test_feature_cache_hit(self):
+        predictor = SERAudioPredictor()
+        features = np.random.randn(1, 48)
+        
+        # First call: populates cache
+        res1 = predictor.predict_features(features)
+        assert res1["predicted_label"] in predictor.classes
+
+        # Second call: hits cache
+        res2 = predictor.predict_features(features)
+        assert res2["predicted_label"] == res1["predicted_label"]
+        assert res2["confidence"] == res1["confidence"]
+
+    def test_batch_error_isolation(self):
+        predictor = SERAudioPredictor()
+        valid_wav = _make_wav_bytes(duration_s=0.5)
+        corrupt_wav = b"corrupted audio data header"
+
+        results = predictor.predict_audio_batch([valid_wav, corrupt_wav])
+        assert len(results) == 2
+        # First item should succeed
+        assert results[0]["predicted_label"] in predictor.classes
+        # Second item should return isolated error dict without crashing the batch
+        assert results[1]["predicted_label"] == "error"
+        assert "error" in results[1]
+
+    def test_stereo_to_mono_feature_extraction(self):
+        sr = 16000
+        t = np.linspace(0, 1.0, sr, dtype=np.float32)
+        stereo_signal = np.stack([
+            np.sin(2 * np.pi * 440 * t, dtype=np.float32),
+            np.sin(2 * np.pi * 880 * t, dtype=np.float32)
+        ], axis=1)  # shape (16000, 2)
+        feats = extract_48_acoustic_features(stereo_signal, sample_rate=sr)
+        assert feats.shape == (1, 48)
+        assert not np.isnan(feats).any()
+
+    def test_ultra_short_audio_nan_guard(self):
+        # 100 samples (< 512 samples)
+        short_signal = np.random.randn(100).astype(np.float32)
+        feats = extract_48_acoustic_features(short_signal, sample_rate=16000)
+        assert feats.shape == (1, 48)
+        assert np.isnan(feats).all()
+
+    def test_long_audio_truncation_guard(self):
+        # 35 seconds of audio (> 30s max duration)
+        sr = 16000
+        long_signal = np.random.randn(sr * 35).astype(np.float32)
+        feats = extract_48_acoustic_features(long_signal, sample_rate=sr)
+        assert feats.shape == (1, 48)
+        assert not np.isnan(feats).any()
+
+    def test_uninitialized_predictor_503_response(self, api_client, monkeypatch):
+        import app
+        monkeypatch.setattr(app, "PREDICTOR", None)
+
+        resp_ready = api_client.get("/api/health/ready")
+        assert resp_ready.status_code == 503
+
+        resp_feat = api_client.post("/api/predict/features", json={"features": [0.0] * 48})
+        assert resp_feat.status_code == 503
+
+        wav_bytes = _make_wav_bytes(duration_s=0.2)
+        resp_audio = api_client.post("/api/predict/audio", files={"file": ("test.wav", wav_bytes, "audio/wav")})
+        assert resp_audio.status_code == 503
+
+        resp_batch = api_client.post("/api/predict/audio/batch", files=[("files", ("test.wav", wav_bytes, "audio/wav"))])
+        assert resp_batch.status_code == 503
 

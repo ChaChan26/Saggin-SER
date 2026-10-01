@@ -43,8 +43,8 @@ Saggin-SER employs a two-tier inference routing strategy designed to balance sub
 | :--- | :--- | :---: | :--- |
 | **Tier 1 (Cached)** | Numerical Cache ($O(1)$) | **< 0.1 ms** | Exact/quantized feature duplicates |
 | **Tier 1 (Direct)** | Standalone Optuna LightGBM | **< 2.0 ms** | High-confidence clear audio |
-| **DSP Feature Extraction** | 48 Acoustic Descriptors | **10–15 ms** | Raw waveform ingestion |
-| **Tier 2 (Cascade)** | ONNX INT8 Quantized Wav2Vec2 | **35–45 ms** | Ambiguous/noisy audio (confidence < 0.85) |
+| **DSP Feature Extraction** | 48/62 Acoustic Descriptors | **10–15 ms** | Raw waveform ingestion & temporal profiling |
+| **Tier 2 (Cascade)** | ONNX INT8 Quantized emotion2vec+ | **~35–110 ms** | Ambiguous/noisy audio (confidence < 0.85, entropy > 1.25) |
 
 ## Running Benchmarks
 

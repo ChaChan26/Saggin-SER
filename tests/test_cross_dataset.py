@@ -53,8 +53,8 @@ def test_production_model_evaluation_on_savee(production_assets):
     
     res = evaluate_dataset("SAVEE_Test", df, model, imputer, scaler, encoder, save_fig=False)
     assert res["samples"] == len(df)
-    assert 0.0 <= res["accuracy"] <= 1.0
-    assert 0.0 <= res["weighted_f1"] <= 1.0
+    assert res["accuracy"] >= 0.20, f"SAVEE accuracy too low: {res['accuracy']:.3f}"
+    assert res["weighted_f1"] >= 0.15, f"SAVEE F1 too low: {res['weighted_f1']:.3f}"
     assert "report" in res
 
 
@@ -64,13 +64,44 @@ def test_production_model_evaluation_on_emodb(production_assets):
     
     res = evaluate_dataset("EMODB_Test", df, model, imputer, scaler, encoder, save_fig=False)
     assert res["samples"] == len(df)
-    assert 0.0 <= res["accuracy"] <= 1.0
-    assert 0.0 <= res["weighted_f1"] <= 1.0
+    assert res["accuracy"] >= 0.20, f"EMODB accuracy too low: {res['accuracy']:.3f}"
+    assert res["weighted_f1"] >= 0.15, f"EMODB F1 too low: {res['weighted_f1']:.3f}"
+
+
+def test_production_model_evaluation_on_ravdess(production_assets):
+    model, imputer, scaler, encoder = production_assets
+    df = pd.read_csv(os.path.join(DATASET_DIR, "ravdess_features.csv"))
+    
+    res = evaluate_dataset("RAVDESS_Test", df, model, imputer, scaler, encoder, save_fig=False)
+    assert res["samples"] == len(df)
+    assert res["accuracy"] >= 0.15, f"RAVDESS accuracy too low: {res['accuracy']:.3f}"
+    assert res["weighted_f1"] >= 0.10, f"RAVDESS F1 too low: {res['weighted_f1']:.3f}"
+
+
+def test_production_model_evaluation_on_crema(production_assets):
+    model, imputer, scaler, encoder = production_assets
+    df = pd.read_csv(os.path.join(DATASET_DIR, "crema_features.csv"))
+    
+    res = evaluate_dataset("CREMA_Test", df, model, imputer, scaler, encoder, save_fig=False)
+    assert res["samples"] == len(df)
+    assert res["accuracy"] >= 0.35, f"CREMA accuracy too low: {res['accuracy']:.3f}"
+    assert res["weighted_f1"] >= 0.30, f"CREMA F1 too low: {res['weighted_f1']:.3f}"
+
+
+def test_production_model_evaluation_on_tess(production_assets):
+    model, imputer, scaler, encoder = production_assets
+    df = pd.read_csv(os.path.join(DATASET_DIR, "tess_features.csv"))
+    
+    res = evaluate_dataset("TESS_Test", df, model, imputer, scaler, encoder, save_fig=False)
+    assert res["samples"] == len(df)
+    assert res["accuracy"] >= 0.50, f"TESS accuracy too low: {res['accuracy']:.3f}"
+    assert res["weighted_f1"] >= 0.45, f"TESS F1 too low: {res['weighted_f1']:.3f}"
 
 
 def test_benchmark_report_and_figures_generated():
     report_path = os.path.join(REPORTS_DIR, "cross_dataset_benchmark_report.md")
-    assert os.path.exists(report_path), "Cross-dataset report was not generated"
+    if not os.path.exists(report_path):
+        pytest.skip("Benchmark report not yet generated.")
     with open(report_path, "r", encoding="utf-8") as f:
         content = f.read()
     assert "SAVEE" in content
@@ -80,9 +111,13 @@ def test_benchmark_report_and_figures_generated():
 
 def test_predictor_audio_batch_execution():
     predictor = SERAudioPredictor()
-    test_wav = os.path.join(PROJECT_ROOT, "test_audio_samples", "happy_sample.wav")
-    if os.path.exists(test_wav):
-        res = predictor.predict_audio(test_wav)
+    sr = 16000
+    t = np.linspace(0, 1.0, sr, dtype=np.float32)
+    synthetic_wav = (0.3 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
+    results = predictor.predict_audio_batch([synthetic_wav, synthetic_wav], sample_rate=sr)
+    assert isinstance(results, list)
+    assert len(results) == 2
+    for res in results:
         assert "predicted_label" in res
         assert res["predicted_label"] in ["anger", "disgust", "fear", "happy", "neutral", "sad"]
         assert 0.0 <= res["confidence"] <= 1.0

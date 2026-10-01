@@ -10,9 +10,27 @@ scratch/
 *.safetensors
 *.bin
 *.onnx
+*.onnx.data
 best_model/wav2vec2_ser_finetuned/
-# BUT track production model checkpoint
+# Track production model checkpoints
 !best_model/*.joblib
+!best_model/*.json
+
+# Environment variables & secrets
+.env
+.env.*
+.env.local
+.env.production
+
+# Build & packaging
+dist/
+build/
+*.egg-info/
+
+# Coverage & testing
+.coverage
+htmlcov/
+.tox/
 
 # Dataset (keep in dataset/ but don't commit root copy)
 /all_emotions.csv
@@ -27,7 +45,9 @@ optuna_study.db
 # Large audio datasets (use external storage)
 archive/Voice Emotion Dataset/
 test_audio_samples/
-sample_audio/
+# Allow sample_audio fixtures for UI examples and Docker image
+!sample_audio/
+!sample_audio/*.wav
 
 # Numba JIT & Pytest cache
 .numba_cache/
@@ -55,3 +75,11 @@ skills/
 skill-observations/
 *.rule
 *.skill
+
+# IDE & Operating System Files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

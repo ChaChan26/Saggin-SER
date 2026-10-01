@@ -117,8 +117,14 @@ def main() -> None:
     df_cleaned = df.dropna(subset=[target_col]).copy()
     df_cleaned = df_cleaned[df_cleaned[target_col].astype(str).str.strip().str.lower() != "nan"]
 
-    FEATURE_COLS = [col for col in df_cleaned.columns if col not in [target_col]]
-    print(f"Number of features selected dynamically: {len(FEATURE_COLS)}")
+    # Ensure FEATURE_COLS_48 is strictly selected
+    from src.extract_audio_features import FEATURE_COLS_48
+    available_cols = [col for col in FEATURE_COLS_48 if col in df_cleaned.columns]
+    if len(available_cols) != 48:
+        missing = set(FEATURE_COLS_48) - set(available_cols)
+        raise ValueError(f"Dataset missing {len(missing)} expected feature columns: {missing}")
+    FEATURE_COLS = available_cols
+    print(f"Selected {len(FEATURE_COLS)} acoustic features according to schema.")
 
     # Convert feature columns to numeric, transforming infinite values to NaN
     for col in FEATURE_COLS:
@@ -166,7 +172,7 @@ def main() -> None:
     global_weight_dict = dict(zip(unique_classes, global_weights))
 
     # Build LightGBM classifier
-    device_type = "cpu"
+    device_type = "gpu"
     try:
         model = lgb.LGBMClassifier(
             **lgb_params,
@@ -180,7 +186,8 @@ def main() -> None:
         )
         model.fit(X_train_scaled, y_train)
     except Exception as e:
-        print(f"Warning: GPU training failed ({e}). Falling back to CPU...")
+        print(f"Info: GPU training unavailable ({e}). Falling back to CPU...")
+        device_type = "cpu"
         model = lgb.LGBMClassifier(
             **lgb_params,
             class_weight=global_weight_dict,
@@ -257,6 +264,15 @@ def main() -> None:
         f.write(f"  Params: {json.dumps(lgb_params)}\n")
         f.write("-" * 80 + "\n")
     print(f'Appended training summary to {history_path}')
+
+    # Re-calibrate TemperatureScaler and cascade thresholds to keep assets in sync
+    print("\n--- Synchronizing Temperature Scaler & Cascade Thresholds ---")
+    try:
+        from src.fit_calibration_and_routing import main as fit_calibration_main
+        fit_calibration_main()
+        print("Temperature scaler and cascade thresholds synchronized successfully.")
+    except Exception as e:
+        print(f"Warning: Calibration sync skipped or failed ({e}). Manual re-calibration recommended.")
 
 
 if __name__ == "__main__":

@@ -311,17 +311,17 @@ def main() -> None:
     plot_f1_scores(y_test, lgb_pred, encoder.classes_, os.path.join(figures_dir, "lightgbm_class_f1.png"))
     print(f"Saved class F1 plots")
 
-    # Serializing production artifacts if it improves or matches high performance
-    print("\n--- Serializing production artifacts for standalone LightGBM model ---")
+    # Serializing experimental boosted artifacts under distinct names (68 features)
+    print("\n--- Serializing experimental boosted artifacts (68 features) ---")
     best_model_dir = os.path.join(project_root, 'best_model')
     os.makedirs(best_model_dir, exist_ok=True)
 
-    # Save to best_model folder (overwrites if user desires or if it is our new best)
-    joblib.dump(model,   os.path.join(best_model_dir, 'ser_optuna_lightgbm.joblib'))
-    joblib.dump(imputer, os.path.join(best_model_dir, 'ser_optuna_imputer.joblib'))
-    joblib.dump(scaler,  os.path.join(best_model_dir, 'ser_optuna_scaler.joblib'))
-    joblib.dump(encoder, os.path.join(best_model_dir, 'ser_optuna_encoder.joblib'))
-    print(f"Saved model, imputer, scaler, and encoder to {best_model_dir}")
+    # Save under distinct boosted names to prevent overwriting production 48-feature assets
+    joblib.dump(model,   os.path.join(best_model_dir, 'ser_boosted_lightgbm.joblib'))
+    joblib.dump(imputer, os.path.join(best_model_dir, 'ser_boosted_imputer.joblib'))
+    joblib.dump(scaler,  os.path.join(best_model_dir, 'ser_boosted_scaler.joblib'))
+    joblib.dump(encoder, os.path.join(best_model_dir, 'ser_boosted_encoder.joblib'))
+    print(f"Saved boosted model, imputer, scaler, and encoder (68 features) to {best_model_dir}")
 
     # Save Standalone Performance Reports
     def write_report(path):

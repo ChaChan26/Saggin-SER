@@ -153,9 +153,10 @@ def main():
         X_tr_raw, y_tr = X_train_raw[train_idx], y_train[train_idx]
         X_va_raw, y_va = X_train_raw[val_idx], y_train[val_idx]
         
-        # Preprocess
-        X_tr_imp = imputer.fit_transform(X_tr_raw)
-        X_va_imp = imputer.transform(X_va_raw)
+        # Preprocess with isolated fold imputer to prevent cross-fold data leakage
+        fold_imputer = SimpleImputer(strategy="median")
+        X_tr_imp = fold_imputer.fit_transform(X_tr_raw)
+        X_va_imp = fold_imputer.transform(X_va_raw)
         
         # Check feature shape to see if we apply feature engineering
         if model.n_features_in_ > 48:

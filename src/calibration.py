@@ -16,7 +16,7 @@ import joblib
 import os
 
 
-def compute_ece(probs: np.ndarray, y_true: np.ndarray, n_bins: int = 10) -> Tuple[float, Dict[str, Any]]:
+def compute_ece(probs: np.ndarray, y_true: np.ndarray, n_bins: int = 10, y_pred: Optional[np.ndarray] = None) -> Tuple[float, Dict[str, Any]]:
     """
     Computes Expected Calibration Error (ECE) and binned reliability stats.
     
@@ -24,18 +24,25 @@ def compute_ece(probs: np.ndarray, y_true: np.ndarray, n_bins: int = 10) -> Tupl
         probs: Array of predicted probabilities of shape (N, C) or confidences (N,).
         y_true: True class indices (N,).
         n_bins: Number of equal-width confidence bins.
+        y_pred: Optional predicted class indices (N,) if probs is 1D confidences.
         
     Returns:
         Tuple of (ece_value, bin_details_dict).
     """
-    if probs.ndim == 2:
-        confidences = np.max(probs, axis=1)
-        predictions = np.argmax(probs, axis=1)
-    else:
-        confidences = probs
-        predictions = y_true
+    probs_arr = np.asarray(probs)
+    y_true_arr = np.asarray(y_true)
 
-    accuracies = (predictions == y_true).astype(float)
+    if probs_arr.ndim == 2:
+        confidences = np.max(probs_arr, axis=1)
+        predictions = np.argmax(probs_arr, axis=1)
+    else:
+        confidences = probs_arr
+        if y_pred is not None:
+            predictions = np.asarray(y_pred)
+        else:
+            predictions = (confidences >= 0.5).astype(int)
+
+    accuracies = (predictions == y_true_arr).astype(float)
     bin_boundaries = np.linspace(0, 1, n_bins + 1)
     
     ece = 0.0

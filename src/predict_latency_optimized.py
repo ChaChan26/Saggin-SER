@@ -56,18 +56,20 @@ class FeatureCache:
         key = self._make_key(features)
         with self.lock:
             if key in self.cache:
+                self.cache.move_to_end(key)
                 label, prob = self.cache[key]
                 return label, prob.copy(), 1.0
         return None
 
     def set(self, features: np.ndarray, label: str, prob: np.ndarray):
-        """Add predictions to cache with O(1) LRU/FIFO eviction."""
+        """Add predictions to cache with O(1) LRU eviction."""
         key = self._make_key(features)
         with self.lock:
             if key in self.cache:
+                self.cache.move_to_end(key)
                 return
                 
-            # Limit cache size (O(1) FIFO eviction)
+            # Limit cache size (O(1) LRU eviction)
             if len(self.cache) >= self.max_size:
                 self.cache.popitem(last=False)
                     

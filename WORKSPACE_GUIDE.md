@@ -14,10 +14,15 @@ These files represent the current machine learning pipeline, two-tier cascade ar
 | 📄 **`Dockerfile`** | Docker | **Active (Deploy)** | Hardened multi-stage container specification with non-root user (`appuser`). |
 | 📄 **`.dockerignore`** | Config | **Active (Deploy)** | Excludes training scripts, datasets, and research artifacts from Docker image. |
 | 📄 **`DESIGN.md`** | Design Spec | **Active** | Visual design system tokens (dark mode palette, typography, emotion color codes). |
-| 📁 **`src/`** | Directory | **Active** | Core source code directory (14 modules). |
+| 📁 **`src/`** | Directory | **Active** | Core source code directory (19 modules). |
 | ├── **`predict_audio.py`** | Python Script | **Active (Deploy)** | Two-Tier Cascade prediction engine (`SERAudioPredictor`) with LightGBM + ONNX. |
 | ├── **`extract_audio_features.py`** | Python Script | **Active (Deploy)** | DSP feature extraction (48 acoustic descriptors: F0, Energy, ZCR, MFCCs). |
 | ├── **`predict_latency_optimized.py`** | Python Script | **Active** | Sub-millisecond cached inference with thread-safe `FeatureCache` ($O(1)$ OrderedDict). |
+| ├── **`calibration.py`** | Python Script | **Active (Deploy)** | Temperature scaling calibrator and Expected Calibration Error (ECE) metric calculator. |
+| ├── **`fit_calibration_and_routing.py`** | Python Script | **Active** | 5-Fold OOF calibration fitting and multi-criteria routing threshold optimization. |
+| ├── **`evaluate_calibration.py`** | Python Script | **Active** | Reliability diagram generator and calibration verification suite. |
+| ├── **`evaluate_cross_dataset.py`** | Python Script | **Active** | Cross-corpus generalization benchmark (SAVEE, EMO-DB, RAVDESS, CREMA-D, TESS). |
+| ├── **`extract_external_datasets.py`** | Python Script | **Active** | Audio feature extraction pipeline for external emotional speech databases. |
 | ├── **`feature_engineering.py`** | Python Script | **Active** | Acoustic and prosodic feature engineering transforms (68 features). |
 | ├── **`train_lightgbm.py`** | Python Script | **Active (Trained)** | Production LightGBM training on 80/20 stratified split (87.00% Weighted F1). |
 | ├── **`train_boosted.py`** | Python Script | **Active** | Boosted LightGBM training with 5-fold CV and Optuna hyperparameter optimization. |
@@ -34,21 +39,25 @@ These files represent the current machine learning pipeline, two-tier cascade ar
 | ├── `ser_optuna_imputer.joblib` | Binary Asset | **Fitted** | Median feature imputer (48 features). |
 | ├── `ser_optuna_scaler.joblib` | Binary Asset | **Fitted** | StandardScaler (48 features). |
 | ├── `ser_optuna_encoder.joblib` | Binary Asset | **Fitted** | Target LabelEncoder (6 classes). |
+| ├── `ser_optuna_temperature_scaler.joblib` | Binary Asset | **Fitted** | Temperature scaling probability calibrator parameter. |
+| ├── `cascade_thresholds.json` | Config Asset | **Active** | Multi-criteria routing policy configuration. |
 | ├── `wav2vec2_ser_fp32.onnx` | Binary Asset | **Production** | Full-precision ONNX transformer graph. |
 | ├── `wav2vec2_ser_quantized.onnx` | Binary Asset | **Production Tier 2** | Dynamic INT8 quantized ONNX graph (~35–45 ms). |
 | ├── `wav2vec2_ser_finetuned/` | Directory | **Production** | Fine-tuned PyTorch / HuggingFace model checkpoint folder. |
-| 📁 **`tests/`** | Directory | **Active** | Automated test suite (40 unit and integration tests). |
-| ├── **`test_audio_pipeline.py`** | Python Script | **Active** | 23 tests covering DSP, predictor, and FastAPI endpoints. |
-| ├── **`test_ssl_cascade_pipeline.py`** | Python Script | **Active** | 11 tests covering cascade routing and latency SLAs. |
-| ├── **`test_inference_robustness.py`** | Python Script | **Active** | 6 tests covering thread safety, cache collisions, and NaN handling. |
+| 📁 **`tests/`** | Directory | **Active** | Automated test suite (70 unit and integration tests). |
+| ├── **`test_audio_pipeline.py`** | Python Script | **Active** | Tests covering DSP, predictor, REST API endpoints, and Gradio integration. |
+| ├── **`test_ssl_cascade_pipeline.py`** | Python Script | **Active** | Tests covering cascade routing, calibration, and latency SLAs. |
+| ├── **`test_cross_dataset.py`** | Python Script | **Active** | Tests covering external dataset evaluations and generalization. |
+| ├── **`test_inference_robustness.py`** | Python Script | **Active** | Tests covering thread safety, cache collisions, and NaN handling. |
 | 📁 **`reports/`** | Directory | **Active (Reports)** | Benchmarking reports, logs, and historical tuning records. |
+| ├── `cross_dataset_benchmark_report.md` | Markdown Report | **Active** | Cross-corpus generalizability and LOCO evaluation report. |
 | ├── `models_review_report.txt` | Text Report | **Active** | Comparative multi-model benchmark report. |
 | ├── `lightgbm_standalone_report.txt` | Text Report | **Active** | Production LightGBM classification report. |
 | ├── `stacking_report.txt` | Text Report | **Active** | Stacking ensemble baseline report. |
 | ├── `ssl_benchmark_results.json` | JSON Metrics | **Active** | Wav2Vec2 vs LightGBM benchmark evaluation data. |
 | └── `lightgbm_history.log` | Log File | **Active** | Append-only tuning run history. |
 | 📁 **`notebooks/`** | Directory | **Active** | Interactive Jupyter notebooks (`train_lightgbm.ipynb`, `train_stacking_ensemble.ipynb`). |
-| 📁 **`dataset/`** | Directory | **Active (Data)** | Contains tabular feature dataset `all_emotions.csv` (54,485 samples). |
+| 📁 **`dataset/`** | Directory | **Active (Data)** | Contains primary `all_emotions.csv` (54,485 samples), `reextracted_raw_emotions.csv` + 5 cross-dataset CSVs (7 total). |
 | 📁 **`figures/`** | Directory | **Active (Output)** | Confusion matrices, F1 comparison charts, and evaluation plots. |
 | 📁 **`sample_audio/`** | Directory | **Active (Fixtures)** | Controlled DSP pitch/tone validation audio files. |
 | 📁 **`test_audio_samples/`** | Directory | **Active (Fixtures)** | 6 class-specific audio samples for integration testing. |

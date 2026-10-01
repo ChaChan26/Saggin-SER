@@ -18,6 +18,7 @@ import warnings
 import argparse
 import joblib
 import numpy as np
+import librosa
 import logging
 from typing import Dict, Any, List, Union, Optional
 
@@ -28,15 +29,18 @@ if PROJECT_ROOT not in sys.path:
 
 from src.extract_audio_features import extract_48_acoustic_features, load_audio_signal, FEATURE_COLS_48
 from src.calibration import TemperatureScaler
+from src.predict_latency_optimized import FeatureCache
 
 logger = logging.getLogger("SERPredictor")
 
 EMOTIONS = ["anger", "disgust", "fear", "happy", "neutral", "sad"]
+EMOTION2VEC_9_CLASSES = ["anger", "disgust", "fear", "happy", "neutral", "other", "sad", "surprised", "unk"]
 
 
 class ONNXSSEngine:
     """
-    Lightweight ONNX Runtime inference engine for quantized Wav2Vec2 SER models.
+    Lightweight ONNX Runtime inference engine for quantized emotion2vec+ / Wav2Vec2 SER models.
+    Supports 9-class foundation models with calibrated remapping to the 6-class taxonomy.
     """
     def __init__(self, onnx_path: str):
         self.onnx_path = onnx_path
@@ -80,17 +84,44 @@ class ONNXSSEngine:
         input_tensor = np.expand_dims(wav, axis=0) # Shape: (1, N)
 
         outputs = self.session.run(None, {self.input_name: input_tensor})
-        logits = outputs[0][0] # Shape: (6,)
+        logits = outputs[0][0]
 
-        # Compute softmax probabilities
-        exp_logits = np.exp(logits - np.max(logits))
-        probas = exp_logits / np.sum(exp_logits)
+        n_out = len(logits)
+        if n_out == 9:
+            # 9-class emotion2vec foundation model -> Remap to 6 classes
+            exp_logits = np.exp(logits - np.max(logits))
+            p9 = exp_logits / np.sum(exp_logits)
+            proba_dict = {
+                "anger": float(p9[0]),
+                "disgust": float(p9[1]),
+                "fear": float(p9[2] + 0.5 * p9[7]),
+                "happy": float(p9[3] + 0.5 * p9[7]),
+                "neutral": float(p9[4] + p9[5] + p9[8]),
+                "sad": float(p9[6]),
+            }
+            # Re-normalize to exact probability distribution
+            total = sum(proba_dict.values())
+            proba_dict = {k: v / total for k, v in proba_dict.items()}
+            predicted_label = max(proba_dict, key=proba_dict.get)
+            confidence = float(proba_dict[predicted_label])
+        elif n_out == len(self.classes):
+            # Native 6-class model
+            exp_logits = np.exp(logits - np.max(logits))
+            probas = exp_logits / np.sum(exp_logits)
+            pred_idx = int(np.argmax(probas))
+            predicted_label = self.classes[pred_idx]
+            confidence = float(probas[pred_idx])
+            proba_dict = {self.classes[i]: float(probas[i]) for i in range(n_out)}
+        else:
+            # Fallback for other dimension models
+            exp_logits = np.exp(logits - np.max(logits))
+            probas = exp_logits / np.sum(exp_logits)
+            pred_idx = int(np.argmax(probas))
+            classes_used = self.classes[:n_out]
+            predicted_label = classes_used[pred_idx]
+            confidence = float(probas[pred_idx])
+            proba_dict = {classes_used[i]: float(probas[i]) for i in range(len(classes_used))}
 
-        pred_idx = int(np.argmax(probas))
-        predicted_label = self.classes[pred_idx]
-        confidence = float(probas[pred_idx])
-
-        proba_dict = {self.classes[i]: float(probas[i]) for i in range(len(self.classes))}
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
         return {
@@ -106,7 +137,7 @@ class SERAudioPredictor:
     """
     Production-grade predictor for Speech Emotion Recognition with Multi-Criteria Two-Tier Cascade Routing.
     Tier 1: Optuna LightGBM 48-DSP model with Temperature Scaling calibration (<15ms).
-    Tier 2: Quantized ONNX Wav2Vec2 model (~35–45ms) for low-confidence or ambiguous samples.
+    Tier 2: Quantized ONNX emotion2vec+ / Wav2Vec2 model (~35–110ms) for low-confidence or ambiguous samples.
     """
 
     def __init__(self, model_dir: str = None, confidence_threshold: float = 0.85):
@@ -116,6 +147,7 @@ class SERAudioPredictor:
         self.model_dir = model_dir
         self.confidence_threshold = confidence_threshold
         self.pipeline_mode = os.getenv("SER_PIPELINE_MODE", "cascade_ssl").lower()
+        self.cache = FeatureCache(decimals=4, max_size=2000)
         self._load_assets()
 
     def _load_assets(self):
@@ -155,10 +187,18 @@ class SERAudioPredictor:
             except Exception as e:
                 logger.warning(f"Could not parse cascade_thresholds.json: {e}")
 
-        # Load ONNX Engine (INT8 quantized preferred, FP32 fallback)
-        int8_onnx = os.path.join(self.model_dir, "wav2vec2_ser_quantized.onnx")
-        fp32_onnx = os.path.join(self.model_dir, "wav2vec2_ser_fp32.onnx")
-        target_onnx = int8_onnx if os.path.exists(int8_onnx) else fp32_onnx
+        # Load ONNX Engine (Prefer emotion2vec INT8 > emotion2vec FP32 > wav2vec2 INT8 > wav2vec2 FP32)
+        candidate_onnx_paths = [
+            os.path.join(self.model_dir, "emotion2vec_ser_quantized.onnx"),
+            os.path.join(self.model_dir, "emotion2vec_ser_fp32.onnx"),
+            os.path.join(self.model_dir, "wav2vec2_ser_quantized.onnx"),
+            os.path.join(self.model_dir, "wav2vec2_ser_fp32.onnx")
+        ]
+        target_onnx = candidate_onnx_paths[-1]
+        for p in candidate_onnx_paths:
+            if os.path.exists(p):
+                target_onnx = p
+                break
 
         self.ssl_engine = ONNXSSEngine(target_onnx)
 
@@ -167,13 +207,13 @@ class SERAudioPredictor:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", category=UserWarning)
                 self.predict_features(np.zeros((1, 48), dtype=np.float64))
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"LightGBM warmup prediction failed: {e}. Model may have dimension mismatch.")
 
     def predict_features(self, X_raw: np.ndarray) -> Union[Dict[str, Any], List[Dict[str, Any]]]:
         """
         Runs prediction directly on a 48-element acoustic feature vector (single or batch)
-        with probability calibration.
+        with probability calibration and O(1) LRU caching.
         """
         t0 = time.perf_counter()
 
@@ -187,6 +227,29 @@ class SERAudioPredictor:
 
         if X_arr.shape[1] != 48:
             raise ValueError(f"Expected 48 acoustic features, got shape {X_arr.shape}")
+
+        # Check Cache for single sample fast path
+        if is_single:
+            cached = self.cache.get(X_arr[0:1])
+            if cached is not None:
+                cached_label, cached_probas, _ = cached
+                pred_idx = self.classes.index(cached_label) if cached_label in self.classes else int(np.argmax(cached_probas))
+                sorted_p = np.sort(cached_probas)
+                margin = float(sorted_p[-1] - sorted_p[-2]) if len(sorted_p) > 1 else 1.0
+                eps = 1e-9
+                clipped_p = np.clip(cached_probas, eps, 1.0)
+                entropy = float(-np.sum(clipped_p * np.log2(clipped_p)))
+                elapsed_ms = (time.perf_counter() - t0) * 1000.0
+                return {
+                    "predicted_label": cached_label,
+                    "confidence": float(cached_probas[pred_idx]),
+                    "probabilities": {self.classes[j]: float(cached_probas[j]) for j in range(len(self.classes))},
+                    "confidence_calibrated": bool(self.temperature_scaler.is_fitted),
+                    "margin": margin,
+                    "entropy": entropy,
+                    "latency_ms": elapsed_ms,
+                    "tier_evaluated": "tier1_lightgbm"
+                }
 
         # Clean NaNs and Infinities
         X_clean = np.where(np.isinf(X_arr), np.nan, X_arr)
@@ -219,6 +282,9 @@ class SERAudioPredictor:
             proba_dict = {
                 self.classes[j]: float(probas[i][j]) for j in range(len(self.classes))
             }
+            # Cache calibrated prediction
+            self.cache.set(X_arr[i:i+1], str(predicted_labels[i]), probas[i])
+
             results.append({
                 "predicted_label": str(predicted_labels[i]),
                 "confidence": float(probas[i][pred_indices[i]]),
@@ -277,7 +343,6 @@ class SERAudioPredictor:
             try:
                 wav_ssl = wav_mono
                 if sr_mono != 16000:
-                    import librosa
                     wav_ssl = librosa.resample(wav_mono, orig_sr=sr_mono, target_sr=16000)
 
                 ssl_res = self.ssl_engine.predict_waveform(wav_ssl, sampling_rate=16000)
@@ -287,7 +352,7 @@ class SERAudioPredictor:
                 ssl_res["latency_ms"] = ssl_res["ssl_latency_ms"]
                 ssl_res["total_latency_ms"] = total_time_ms
                 ssl_res["routing_reason"] = ",".join(reasons)
-                ssl_res["confidence_calibrated"] = True
+                ssl_res["confidence_calibrated"] = False  # Tier 2 uses raw transformer softmax
                 return ssl_res
             except Exception as e:
                 logger.warning(f"Tier 2 ONNX SSL evaluation failed: {e}. Falling back to Tier 1 result.")
@@ -301,15 +366,54 @@ class SERAudioPredictor:
         sample_rate: int = 16000
     ) -> List[Dict[str, Any]]:
         """
-        Predicts emotions for a batch of raw audio inputs.
+        Predicts emotions for a batch of raw audio inputs with threadpool concurrency and per-item error isolation.
         """
         if not audio_inputs:
             return []
 
-        results = []
-        for inp in audio_inputs:
-            res = self.predict_audio(inp, sample_rate=sample_rate)
-            results.append(res)
+        if len(audio_inputs) == 1:
+            try:
+                return [self.predict_audio(audio_inputs[0], sample_rate=sample_rate)]
+            except Exception as exc:
+                logger.warning(f"Single audio item processing failed: {exc}")
+                return [{
+                    "predicted_label": "error",
+                    "confidence": 0.0,
+                    "probabilities": {cls: 0.0 for cls in self.classes},
+                    "latency_ms": 0.0,
+                    "total_latency_ms": 0.0,
+                    "error": str(exc),
+                    "routing_reason": "error_fallback"
+                }]
+
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        results = [None] * len(audio_inputs)
+
+        def _process_single(idx, inp):
+            try:
+                return idx, self.predict_audio(inp, sample_rate=sample_rate)
+            except Exception as exc:
+                logger.warning(f"Batch item {idx} processing failed: {exc}")
+                return idx, {
+                    "predicted_label": "error",
+                    "confidence": 0.0,
+                    "probabilities": {cls: 0.0 for cls in self.classes},
+                    "latency_ms": 0.0,
+                    "total_latency_ms": 0.0,
+                    "error": str(exc),
+                    "routing_reason": "error_fallback"
+                }
+
+        max_workers = min(len(audio_inputs), os.cpu_count() or 4)
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures = {
+                executor.submit(_process_single, i, inp): i
+                for i, inp in enumerate(audio_inputs)
+            }
+            for future in as_completed(futures):
+                idx, res = future.result()
+                results[idx] = res
 
         return results
 

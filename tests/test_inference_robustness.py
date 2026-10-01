@@ -84,6 +84,12 @@ def test_nan_and_inf_cache_keys(pipeline, sample_feature_vector):
     res_inf2 = pipeline.predict(vec_inf)
     assert res_inf2["cache_hit"], "Inf vector should hit cache on second prediction"
 
+    vec_neginf = sample_feature_vector.copy()
+    vec_neginf[0, 0] = -np.inf
+    res_neginf1 = pipeline.predict(vec_neginf)
+    res_neginf2 = pipeline.predict(vec_neginf)
+    assert res_neginf2["cache_hit"], "-Inf vector should hit cache on second prediction"
+
 
 def test_single_vs_batch_equivalence(pipeline):
     pipeline.cache.clear()
@@ -125,7 +131,7 @@ def test_thread_safety_stress(pipeline):
     assert len(errors) == 0, f"Thread safety stress test failed with errors: {errors}"
 
 
-def test_cache_fifo_eviction():
+def test_cache_lru_eviction():
     cache = FeatureCache(max_size=3)
     feats = [np.array([[float(i)] * 48]) for i in range(5)]
 
@@ -133,10 +139,12 @@ def test_cache_fifo_eviction():
         cache.set(feats[i], f"label_{i}", np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0]))
 
     assert len(cache.cache) == 3
+    # Access feats[0] -> promotes feats[0] to MRU position
     assert cache.get(feats[0]) is not None
 
-    # Add 4th item -> should evict 1st item (feats[0])
+    # Add 4th item -> should evict LRU item (feats[1], since feats[0] was accessed)
     cache.set(feats[3], "label_3", np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0]))
     assert len(cache.cache) == 3
-    assert cache.get(feats[0]) is None  # evicted
+    assert cache.get(feats[1]) is None  # evicted as LRU
+    assert cache.get(feats[0]) is not None  # preserved due to recent access
     assert cache.get(feats[3]) is not None

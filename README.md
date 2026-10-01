@@ -15,12 +15,22 @@ Saggin-SER/
 │
 ├── dataset/
 │   ├── all_emotions.csv          # Primary tabular dataset (54,485 audio samples, 48 features)
-│   └── reextracted_raw_emotions.csv # Aligned DSP feature validation set
+│   ├── reextracted_raw_emotions.csv # Aligned DSP feature validation set
+│   ├── crema_features.csv        # CREMA-D cross-corpus evaluation features
+│   ├── emodb_features.csv        # EMO-DB cross-corpus evaluation features
+│   ├── ravdess_features.csv      # RAVDESS cross-corpus evaluation features
+│   ├── savee_features.csv        # SAVEE cross-corpus evaluation features
+│   └── tess_features.csv         # TESS cross-corpus evaluation features
 │
-├── src/                          # Core source code modules
+├── src/                          # Core source code modules (19 modules)
 │   ├── predict_audio.py          # Two-Tier Cascade prediction engine (LightGBM + ONNX)
 │   ├── extract_audio_features.py # 48-feature acoustic DSP extraction (F0, Energy, ZCR, MFCCs)
 │   ├── predict_latency_optimized.py # Sub-millisecond O(1) OrderedDict cached inference
+│   ├── calibration.py            # TemperatureScaler & Expected Calibration Error (ECE)
+│   ├── fit_calibration_and_routing.py # OOF calibration & multi-criteria routing threshold tuning
+│   ├── evaluate_calibration.py   # Reliability diagrams & calibration verification
+│   ├── evaluate_cross_dataset.py # Cross-corpus generalization benchmark (SAVEE, EMO-DB, etc.)
+│   ├── extract_external_datasets.py # Feature extraction pipeline for external emotional speech
 │   ├── feature_engineering.py    # Acoustic/prosodic domain feature transforms (68 features)
 │   ├── train_lightgbm.py         # Production standalone LightGBM training pipeline
 │   ├── train_boosted.py          # 5-fold CV boosted LightGBM training with Optuna tuning
@@ -39,13 +49,16 @@ Saggin-SER/
 │   ├── ser_optuna_imputer.joblib # Median imputer
 │   ├── ser_optuna_scaler.joblib  # StandardScaler
 │   ├── ser_optuna_encoder.joblib # LabelEncoder (6 emotion classes)
+│   ├── ser_optuna_temperature_scaler.joblib # Calibrated TemperatureScaler parameter
+│   ├── cascade_thresholds.json   # Multi-criteria routing policy configuration
 │   ├── wav2vec2_ser_fp32.onnx    # Full-precision ONNX transformer graph
 │   ├── wav2vec2_ser_quantized.onnx # Dynamic INT8 quantized ONNX graph (~35–45 ms)
 │   └── wav2vec2_ser_finetuned/   # Fine-tuned PyTorch / HuggingFace model assets
 │
-├── tests/                        # Automated Pytest test suite (40+ unit & integration tests)
-│   ├── test_audio_pipeline.py    # DSP extraction, REST API, batch endpoints, and resampling
+├── tests/                        # Automated Pytest test suite (70 unit & integration tests)
+│   ├── test_audio_pipeline.py    # DSP extraction, REST API, batch endpoints, Gradio integration
 │   ├── test_ssl_cascade_pipeline.py # Two-Tier cascade routing & SLA latency assertions
+│   ├── test_cross_dataset.py     # Cross-corpus evaluation & generalization tests
 │   └── test_inference_robustness.py # Multi-threaded stress, cache collision, and NaN handling
 │
 ├── reports/                      # Evaluation reports and training logs
@@ -200,8 +213,19 @@ curl -X POST http://localhost:7860/api/predict/audio \
   "latency_ms": 1.15,
   "dsp_latency_ms": 12.4,
   "total_latency_ms": 13.55,
-  "tier_evaluated": "tier1_lightgbm"
+  "tier_evaluated": "tier1_lightgbm",
+  "confidence_calibrated": true,
+  "routing_reason": "tier1_direct",
+  "margin": 0.852,
+  "entropy": 0.621
 }
+```
+
+#### Example: Predict from Audio Batch
+```bash
+curl -X POST http://localhost:7860/api/predict/audio/batch \
+  -F "files=@sample_audio/sample_speech_tone.wav" \
+  -F "files=@sample_audio/sample_high_pitch.wav"
 ```
 
 ---

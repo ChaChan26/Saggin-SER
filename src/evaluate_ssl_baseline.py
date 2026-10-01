@@ -35,7 +35,7 @@ logging.basicConfig(
 logger = logging.getLogger("SSL_Benchmark")
 
 DATASET_DIR = os.path.join(PROJECT_ROOT, "archive", "Voice Emotion Dataset")
-OUTPUT_JSON_PATH = os.path.join(PROJECT_ROOT, "figures", "ssl_benchmark_results.json")
+OUTPUT_JSON_PATH = os.path.join(PROJECT_ROOT, "reports", "ssl_benchmark_results.json")
 EMOTIONS = ["anger", "disgust", "fear", "happy", "neutral", "sad"]
 MODEL_ID = "superb/wav2vec2-base-superb-er"
 
